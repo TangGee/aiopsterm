@@ -198,6 +198,7 @@ The stress result also includes `regressions` probes for the recent terminal fai
 - Foreground/background switching must repaint the newly visible terminal.
 - Same-text ANSI style changes must repaint dirty rows, covering Codex-style shimmer animations.
 - Scrollback must expose a themed scrollbar, move the viewport, and keep the cursor tied to the terminal viewport.
+- `tests/regression/terminal-scrollbar.spec.ts` verifies the Linux packaged terminal with real PTY output: no-history thumb hiding, overflowing shell output, thumb dragging, wheel scrolling, and restoration after entering and leaving the alternate screen. User-facing behavior is documented in [Terminal Workspace](../usage/best-practices/en-US/02-terminal-workspace.md#scrollbars-and-output-history).
 - Selection must copy from the core worker's full scrollback buffer, preserve wide-glyph cell columns, and join soft-wrapped logical lines without inserted newlines.
 - Focus, IME input target, `Ctrl+Shift+C`, app-level terminal shortcuts, and plain terminal control keys such as `Ctrl+C` must stay separated.
 - Mouse-aware terminal apps must receive mouse protocol events unless Shift is held to force text selection, and alternate-screen wheel fallback must emit cursor-key input for Vim-style editors.

@@ -47,6 +47,14 @@ Also present: copy/paste (`Ctrl+Shift+C/V`), search (`Ctrl+Alt+F`), new/close te
 
 ## Shortcuts Worth Memorizing
 
+### Scrollbars And Output History
+
+The default threaded terminal shows its right-side scrollbar thumb only when the current buffer has scrollback. Once shell output exceeds one screen, drag the thumb or use the wheel to review history. A new terminal without history has no thumb.
+
+When a program enters the alternate screen, as some full-screen TUIs do, that screen has no shell scrollback and the thumb is hidden. Wheel input follows the program's mouse mode or maps to arrow keys. Leaving the alternate screen restores the shell scrollbar. This is separate from maximizing the window or using `F11`.
+
+### Shortcut List
+
 With a terminal focused, plain `Ctrl+letter` goes to the shell (readline/TUI keys like `Ctrl+a/c/d/e/k/l` keep their meaning). App actions use `Ctrl+Shift+…`:
 
 | Shortcut | Action |
