@@ -379,17 +379,17 @@ The packaged E2E launches the unpacked packaged app with an isolated user-data d
 
 ## Current Local Linux Test Package
 
-The current locally verified Linux candidate is version `0.1.4`, built on 2026-11-18 from clean revision `9a08bb77892f0352bb0f9080f05b8f2aeb278073`. Its user-visible changes and release limits are maintained in [0.1.4 Release Candidate](../usage/release-0.1.4.md). This is not a published release or evidence that Windows signing and macOS notarization have completed.
+The current verified Linux candidate is version `0.1.4`, built on 2026-11-18 from clean revision `2003b6cfb7b79f58c1fbc17b58453599b14f9ef2`. [Installer workflow 44284862734](https://github.com/TangGee/aiopsterm/actions/runs/44284862734) passed on Linux, Windows and macOS. User-visible changes and release limits are maintained in [0.1.4 Release Candidate](../usage/release-0.1.4.md). The release is not published: Windows Authenticode signing and macOS Developer ID signing/notarization remain pending.
 
-- Delivery directory on the maintainer workstation: `/home/tlinux/Downloads/aiopsterm-v0.1.4-9a08bb77/`.
-- AppImage SHA-256: `2e7eb70b743a0eb40d58c1b9c2e7534dd69da48869ae7f710554f58ecbecb512`.
-- deb SHA-256: `752571fb00f281792b8cbd31c8edecb036b645b4a85959000bf551b2bd5a039b`.
+- Delivery directory on the maintainer workstation: `/home/tlinux/Downloads/aiopsterm-v0.1.4-2003b6cf/`.
+- AppImage SHA-256: `7c8e66116c0aa454890c5224cd1f974be77b6ecd38687d1c351bc9f772a55de7`.
+- deb SHA-256: `872d5ac628fd0e9f5579ccc15a67911d391765ff4a9500c66a8d32171190ff46`.
 - The delivery contains both installers, `regression-provenance-linux.json`, and `SHA256SUMS-linux.txt`.
-- Verification evidence: `.cache/release-publish/v0.1.4/linux-9a08bb77/`. Older packages in root `dist/` are not this candidate.
+- Verification evidence: `.cache/release-publish/v0.1.4/linux-2003b6cf/`, with CI logs and preparation status in its parent directory. Older packages in root `dist/` and earlier delivery directories are not this candidate.
 
-The build used `.cache/appimage-20261118` with separate dependencies and output, the owned Codex package, Cline sidecar, and native modules rebuilt with GCC 11 on the Ubuntu 20.04 baseline. Packaging reused the installed Electron 31.7.7 distribution. Resource, ABI, launcher, startup and provenance audits passed for both installer formats; no compatibility check was bypassed.
+The Linux CI build used GCC 11 and the Ubuntu 20.04 native-module baseline, the owned Codex package, Cline sidecar and Electron 31.7.7. Resource, ABI, launcher, startup and provenance audits passed for both installer formats. After download, the GitHub artifact digest, installer hashes and AppImage's internal compiled-output provenance were independently verified against the build revision.
 
-Validation passed 33 package unit cases, 8 packaged E2E cases, and 95 release regression cases. Six conditional cases were not executed: four Windows-only cases and two opt-in live voice cases. The custom-font fix additionally passed 41 focused unit cases and 8 real-application font checks, including both terminal backends after source-font removal and restart. See [CI Build And Local Release Signing](../usage/local-release-signing.md) for the FUSE-free AppImage test mode required in CI containers.
+Linux validation passed 8 packaged E2E cases and 71 application regression cases. Six conditional cases were not executed: four Windows-only cases and two opt-in live voice cases. [CI Build And Local Release Signing](../usage/local-release-signing.md) describes the FUSE-free AppImage test mode, native control channels and Windows keyboard fixture. Build and test success does not establish signing or notarization success; only the signing workflow's final manifests do.
 
 Tests used isolated application data. The user's running application and terminals were not restarted, and all 42 existing `out/` files retained their pre-build hashes. The packaged IM changes were not loaded into the running Feishu connection. Start the new executable only after current tasks finish; switching executables does not roll back user data.
 
