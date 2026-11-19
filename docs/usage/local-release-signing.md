@@ -59,6 +59,8 @@ npm run release:sign -- .cache/signing/mac-input --commit FULL_COMMIT_SHA --iden
 
 `--check` 仅检查输入、工具和公证凭据，不执行签名。实际执行会复制输入、签名应用及内部组件、公证应用、生成 DMG/ZIP，再签名和公证 DMG，校验附加票据及 Gatekeeper 结果。最后运行签名应用的 packaged 测试，并检查测试前后应用目录未被修改。
 
+公证预检返回协议相关 HTTP 403 时，由账号持有人确认对应开发者团队的新协议，等待生效后重新执行预检。`HTTPClientError.connectTimeout` 或时间戳服务不可用属于另一类连接故障，应检查签名机代理和 Apple 上传通道；不要通过关闭时间戳、公证或 Gatekeeper 检查来绕过。临时网络配置必须记录原值并在结束或失败时恢复。上传超时后可查询公证历史确认提交状态，但历史记录存在不代表公证已通过，仍需 `Accepted`、票据验证及最终安装包检查。
+
 ## 在 Windows 上签名
 
 在拥有证书的已登录用户会话中执行。证书必须位于该用户的 `CurrentUser/My` 存储区并具有私钥；虚拟机 Guest Agent 的 SYSTEM 会话不等同于该用户。SimplySign 等签名提供程序需要先完成登录或 Token 确认，动态验证码只在提供程序界面输入。

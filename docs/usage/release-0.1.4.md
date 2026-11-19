@@ -1,6 +1,6 @@
-# 0.1.4 发布候选
+# 0.1.4 发布说明
 
-本页记录相对已发布版本 0.1.3 的用户可见变化与发布验收。0.1.4 的三平台构建与自动化回归、Windows 签名及签名后应用验证已完成。Linux 和 Windows 资产已上传 GitHub 发布草稿并校验哈希，尚未正式发布。macOS 签名、公证待完成：Apple 公证接口返回 HTTP 403，要求先确认未签署或已过期的必要协议。[当前候选产物与验证记录](../technical/development.md#current-local-linux-test-package)集中维护构建提交、下载路径及校验值。
+本页记录相对 0.1.3 的用户可见变化与发布验收。0.1.4 已于 2026-11-19 [正式发布](https://github.com/TangGee/aiopsterm/releases/tag/v0.1.4)，提供 Linux AppImage、DEB，Windows x64 安装器及 macOS Apple Silicon DMG、ZIP。[官网下载页](https://aiopsterm.com/zh-cn/download)的稳定版入口已同步为 0.1.4，全球和国内下载地址及哈希已核对。三平台构建与自动化回归已通过；Windows 已完成可信时间戳签名，macOS 应用与 DMG 已完成签名、公证、票据及 Gatekeeper 验证。[产物与验证记录](../technical/development.md#current-local-linux-test-package)集中维护构建提交、下载路径及校验信息。
 
 ## 主要变化
 
@@ -22,7 +22,7 @@ Telegram 和百度如流的协议已有自动化覆盖，但尚无本轮真实�
 
 各平台必须从同一已提交源码构建，保留编译来源、安装包哈希和测试结果。Linux 使用 Ubuntu 20.04 原生模块基线；Windows 完成带可信时间戳的 Authenticode 签名；macOS 完成 Developer ID 签名、公证、票据附加和 Gatekeeper 验证。操作步骤见[构建与本地签名](local-release-signing.md)。
 
-本地发布准备记录位于 `.cache/release-publish/v0.1.4/`。只有通过签名后验证的产物才可标记为正式候选；既有 0.1.4 AppImage 测试包不代表三平台发布验收完成。运行中的应用和终端保持不动，待当前任务结束后再切换安装包。
+本地发布证据位于 `.cache/release-publish/v0.1.4/`。Windows、macOS 签名后的应用测试各通过 2 项，各跳过 6 项 Linux 专用用例。GitHub 全部 13 个资产已核对远端 SHA-256；国内源的五个安装包及两份校验记录已核对完整文件哈希和下载响应。旧测试包不作为本次正式发布包。升级前结束正在运行的终端任务，再切换安装包。
 
 回归应覆盖 IM 权限和绑定、未知 slash 透传、按键和回车、消息排序与持续输出，以及实际打包应用的终端、Codex、文件和通知。相关自动化用例包括 `tests/im-gateway-*.test.ts`、`tests/package-config.test.ts`、`tests/packaged-pty-files.test.ts`、`tests/regression/local-signing.test.ts`、`tests/regression/release-gate.test.ts` 及 `tests/packaged-e2e/`；签名后的应用另执行项目发布回归。真实远程服务及平台联调的结果应单独记录。
 
