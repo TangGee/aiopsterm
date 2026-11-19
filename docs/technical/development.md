@@ -303,7 +303,7 @@ The foreground/background switch latency gate is deliberately looser than normal
 
 The same result includes `regressions` probes for content freshness, foreground/background switching, ANSI same-text repaint, scrollback/scrollbar behavior, soft-wrapped selection copying, and keyboard/IME focus. Any failed probe should be treated as a functional terminal regression even when frame metrics look healthy.
 
-Set `AIOPSTERM_TERMINAL_DEBUG_LOGS=1` only when collecting detailed terminal diagnostics. Formal mode keeps slow warnings and errors but throttles terminal data summaries and threaded worker perf logs so logging does not become the stress-test bottleneck.
+For detailed desktop terminal diagnostics, enable Settings > Terminal > Enable debug logs. The startup environment flag `AIOPSTERM_TERMINAL_DEBUG_LOGS=1` alone is insufficient: settings hydration replaces it with `terminal.debugLogs`, and debug file writes also require that saved setting. See [Runtime Diagnostics](terminal-renderer-architecture.md#runtime-diagnostics) for activation and startup capture. Disable debug logging after diagnosis so it does not become the stress-test bottleneck.
 
 ## Platform Iteration
 

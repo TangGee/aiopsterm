@@ -114,9 +114,9 @@ Search and dirty-row detection avoid full-buffer work unless content actually ch
 Terminal diagnostics have two modes:
 
 - Formal mode is the default. Slow-handle warnings and errors still log, but terminal data summaries, IPC coalescing summaries, and threaded worker perf samples are throttled so many active terminals do not spend frame time writing debug logs.
-- Debug mode is enabled with `AIOPSTERM_TERMINAL_DEBUG_LOGS=1`. It restores high-frequency terminal data summaries, threaded `core-perf` / `render-perf` logs, and small-pane geometry/layout diagnostics for local diagnosis.
+- In the desktop app, enable Settings > Terminal > Enable debug logs (`terminal.debugLogs`). This updates the renderer diagnostic switch and enables main-process debug log persistence. It enables detailed terminal data summaries, threaded `core-perf` / `render-perf` samples, and geometry/layout diagnostics for local diagnosis.
 
-Renderer builds receive `AIOPSTERM_TERMINAL_DEBUG_LOGS` through the preload runtime env bridge. Use the debug switch only while investigating terminal behavior; performance validation should use formal mode unless the test is specifically about logging.
+Renderer builds initially receive `AIOPSTERM_TERMINAL_DEBUG_LOGS=1` through the preload runtime env bridge. Settings hydration subsequently overwrites that flag with the saved `terminal.debugLogs` value; the main-process log writer independently filters debug entries using that saved setting. Setting the environment variable alone therefore does not guarantee detailed desktop logs. Enable the setting before restarting when investigating startup, and disable it after capture because diagnostic logging adds overhead. The current instance accepts the setting without a restart, but earlier missing samples cannot be recovered. Performance validation should use formal mode unless the test is specifically about logging.
 
 ## RenderGroup Model
 
