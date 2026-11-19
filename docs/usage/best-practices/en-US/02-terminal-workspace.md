@@ -53,6 +53,8 @@ The default threaded terminal shows its right-side scrollbar thumb only when the
 
 When a program enters the alternate screen, as some full-screen TUIs do, that screen has no shell scrollback and the thumb is hidden. Wheel input follows the program's mouse mode or maps to arrow keys. Leaving the alternate screen restores the shell scrollbar. This is separate from maximizing the window or using `F11`.
 
+For Codex in a terminal, use `codex --no-alt-screen` on the next launch to keep terminal scrollback in inline mode. To resume an existing conversation, use `codex --no-alt-screen resume` and select the session. The flag was checked against the installed Codex 0.169.0 `--help`; it does not change an already running session or require changes to aiopsterm terminal settings.
+
 ### Shortcut List
 
 With a terminal focused, plain `Ctrl+letter` goes to the shell (readline/TUI keys like `Ctrl+a/c/d/e/k/l` keep their meaning). App actions use `Ctrl+Shift+…`:
