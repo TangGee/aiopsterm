@@ -1,6 +1,6 @@
 # 0.1.4 发布候选
 
-本页记录相对已发布版本 0.1.3 的用户可见变化与发布验收。0.1.4 的三平台构建与自动化回归已完成，Windows 签名和 macOS 签名、公证尚未完成，也尚未发布。[当前候选产物与验证记录](../technical/development.md#current-local-linux-test-package)集中维护构建提交、Linux 下载路径及校验值。
+本页记录相对已发布版本 0.1.3 的用户可见变化与发布验收。0.1.4 的三平台构建与自动化回归、Windows 签名及签名后应用验证已完成。Linux 和 Windows 资产已上传 GitHub 发布草稿并校验哈希，尚未正式发布。macOS 签名、公证待完成：Apple 公证接口返回 HTTP 403，要求先确认未签署或已过期的必要协议。[当前候选产物与验证记录](../technical/development.md#current-local-linux-test-package)集中维护构建提交、下载路径及校验值。
 
 ## 主要变化
 
