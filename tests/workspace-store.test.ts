@@ -1499,7 +1499,7 @@ describe('workspace store', () => {
     expect(window.aiops.writeTerminal).not.toHaveBeenCalled()
   })
 
-  it('opens a local terminal before resuming restorable managed AI history sessions', async () => {
+  it.each(['ended', 'needsInput'] as const)('opens a local terminal before resuming a %s managed AI session', async (state) => {
     const store = useWorkspaceStore()
     vi.mocked(window.aiops.createTerminal).mockClear()
     vi.mocked(window.aiops.writeTerminal).mockClear()
@@ -1515,6 +1515,7 @@ describe('workspace store', () => {
       receivedAt: 500
     })
 
+    store.managedAiSessions.find((session) => session.id === 'codex-history-1')!.state = state
     await expect(store.resumeManagedAiSession('codex', 'codex-history-1')).resolves.toBe(true)
 
     expect(window.aiops.createTerminal).toHaveBeenCalledWith(

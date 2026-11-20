@@ -273,6 +273,29 @@ describe('managed AI session terminal switch telemetry', () => {
     }
   })
 
+  it('resumes a pending conversation without a live terminal on double click', async () => {
+    const workspace = useWorkspaceStore()
+    workspace.upsertManagedAiSession({
+      source: 'codex', event: 'notification', sessionId: 'pending-restore',
+      title: 'Pending task', summary: 'Review result', receivedAt: 100,
+      resumeCommand: "codex resume 'pending-restore'"
+    })
+    const session = workspace.managedAiSessions.find((item) => item.id === 'pending-restore')!
+    session.state = 'needsInput'
+    const resume = vi.spyOn(workspace, 'resumeManagedAiSession').mockResolvedValue(true)
+    const scope = effectScope()
+    const runtime = scope.run(() => useAiSessionsPanelRuntime())!
+    try {
+      runtime.resumeOrFocusSession(session)
+      await flushMicrotasks()
+      expect(resume).toHaveBeenCalledWith('codex', 'pending-restore')
+      expect(session.state).toBe('needsInput')
+    } finally {
+      scope.stop()
+      resume.mockRestore()
+    }
+  })
+
   it('reports an unavailable non-restorable session without scheduling frames', () => {
     const workspace = useWorkspaceStore()
     workspace.upsertManagedAiSession({

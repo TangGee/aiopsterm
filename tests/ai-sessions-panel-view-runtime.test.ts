@@ -404,6 +404,16 @@ describe('aiSessionsPanelViewRuntime', () => {
     ])
   })
 
+  it('allows pending conversations to resume while preserving non-restorable guards', () => {
+    const pending = { state: 'needsInput' as const, resumeCommand: "codex resume 'pending-1'" }
+    expect(managedAiSessionAllowsResume(pending)).toBe(true)
+    expect(managedAiSessionAllowsResume({ ...pending, state: 'working' })).toBe(false)
+    expect(managedAiSessionAllowsResume({ ...pending, resumeCommand: ' ' })).toBe(false)
+    expect(managedAiSessionAllowsResume({ ...pending, restorable: false })).toBe(false)
+    expect(managedAiSessionAllowsResume({ ...pending, sessionKind: 'subagent' })).toBe(false)
+    expect(managedAiSessionAllowsResume({ ...pending, sessionKind: 'internal' })).toBe(false)
+  })
+
   it('keeps subagent and internal sessions out of primary counts while preserving expandable child rows', () => {
     const parent = makeSession({
       id: 'codex-parent',

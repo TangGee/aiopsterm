@@ -168,7 +168,6 @@ export const managedAiSessionIsChild = (session: Pick<ManagedAiSession, 'session
 
 export const managedAiSessionAllowsResume = (session: Pick<ManagedAiSession, 'state' | 'resumeCommand' | 'sessionKind' | 'restorable'>) =>
   session.state !== 'working' &&
-  session.state !== 'needsInput' &&
   session.restorable !== false &&
   !managedAiSessionIsChild(session) &&
   Boolean(session.resumeCommand?.trim())
