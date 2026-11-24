@@ -273,7 +273,7 @@ describe('managed AI session terminal switch telemetry', () => {
     }
   })
 
-  it('resumes a pending conversation without a live terminal on double click', async () => {
+  it.each([false, true])('resumes a pending conversation on double click with an old shell: %s', async (oldShellOpen) => {
     const workspace = useWorkspaceStore()
     workspace.upsertManagedAiSession({
       source: 'codex', event: 'notification', sessionId: 'pending-restore',
@@ -282,6 +282,14 @@ describe('managed AI session terminal switch telemetry', () => {
     })
     const session = workspace.managedAiSessions.find((item) => item.id === 'pending-restore')!
     session.state = 'needsInput'
+    if (oldShellOpen) {
+      workspace.applyLocalTerminalSession('panel-main', {
+        id: 'old-shell', kind: 'local', shell: '/bin/bash', cwd: '/work/project'
+      })
+      session.panelId = 'panel-main'
+      session.terminalSessionId = 'old-shell'
+      session.agentLifecycle = 'ended'
+    }
     const resume = vi.spyOn(workspace, 'resumeManagedAiSession').mockResolvedValue(true)
     const scope = effectScope()
     const runtime = scope.run(() => useAiSessionsPanelRuntime())!

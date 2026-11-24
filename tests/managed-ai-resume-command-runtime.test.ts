@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { resumeCommandForTerminal } from '../src/renderer/src/services/ai/managedAiResumeCommandRuntime'
+import { managedAiSessionCanReuseTerminal, resumeCommandForTerminal } from '../src/renderer/src/services/ai/managedAiResumeCommandRuntime'
 
 const command = "cd '\\?\\E:\\gitee\\aiopsterm' && codex resume '019ff641-892b-7c52-a692-f455eb69176a' -m 'gpt-5.6-sol' -c model_reasoning_effort='high'"
 
 describe('managed AI resume command shell adaptation', () => {
+  it('distinguishes open conversations from ended or hibernated conversations', () => {
+    expect(managedAiSessionCanReuseTerminal({ state: 'idle' })).toBe(true)
+    expect(managedAiSessionCanReuseTerminal({ state: 'needsInput', agentLifecycle: 'needsInput' })).toBe(true)
+    expect(managedAiSessionCanReuseTerminal({ state: 'working', agentLifecycle: 'running' })).toBe(true)
+    expect(managedAiSessionCanReuseTerminal({ state: 'ended', agentLifecycle: 'idle' })).toBe(false)
+    expect(managedAiSessionCanReuseTerminal({ state: 'needsInput', agentLifecycle: 'ended' })).toBe(false)
+    expect(managedAiSessionCanReuseTerminal({ state: 'idle', hibernated: true })).toBe(false)
+  })
+
   it('uses PowerShell separators for local Windows PowerShell sessions', () => {
     expect(
       resumeCommandForTerminal({ title: 'powershell.exe', terminalLifecycle: { kind: 'local', shell: 'powershell.exe' } }, command)

@@ -433,7 +433,9 @@ export const createWorkspaceManagedAiSessionRuntime = (input: {
       ...(event.processId || existing?.processId ? { processId: event.processId || existing?.processId } : {}),
       ...(event.parentProcessId || existing?.parentProcessId ? { parentProcessId: event.parentProcessId || existing?.parentProcessId } : {}),
       ...(event.processGroupId || existing?.processGroupId ? { processGroupId: event.processGroupId || existing?.processGroupId } : {}),
-      ...(event.agentLifecycle || existing?.agentLifecycle ? { agentLifecycle: event.agentLifecycle || existing?.agentLifecycle } : {}),
+      ...(event.agentLifecycle || existing?.agentLifecycle || event.event === 'session_start'
+        ? { agentLifecycle: event.agentLifecycle || (event.event === 'session_start' ? 'idle' : existing?.agentLifecycle) }
+        : {}),
       ...(typeof event.terminalProcessId === 'number'
         ? { terminalProcessId: event.terminalProcessId }
         : typeof existing?.terminalProcessId === 'number'

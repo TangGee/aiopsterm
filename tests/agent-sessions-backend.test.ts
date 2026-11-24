@@ -494,6 +494,15 @@ describe('agent session backend', () => {
     expect(stored.sessions.find((session) => session.id === 'codex-terminal-ended-1')).toEqual(
       expect.objectContaining({ state: 'ended', agentLifecycle: 'ended', lastEvent: 'session_end' })
     )
+    publishAiAgentSessionEvent({
+      source: 'codex', event: 'session_start', sessionId: 'codex-terminal-ended-1',
+      title: 'Reopened conversation', summary: '', receivedAt: 300,
+      panelId: 'new-panel', terminalSessionId: 'new-terminal'
+    }, null)
+    const reopened = (await listManagedAiSessions()) as { data?: { sessions?: Array<Record<string, unknown>> } }
+    expect(reopened.data?.sessions?.find((session) => session.id === 'codex-terminal-ended-1')).toEqual(
+      expect.objectContaining({ state: 'idle', agentLifecycle: 'idle', terminalSessionId: 'new-terminal' })
+    )
   })
 
   it('reconciles persisted active state against Main terminal liveness without ending a live detached PTY', async () => {

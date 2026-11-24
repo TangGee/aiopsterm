@@ -1469,7 +1469,7 @@ describe('workspace store', () => {
     expect(store.topNotice).toBe('Managed AI bridge disconnected.')
   })
 
-  it('focuses live linked managed AI sessions without writing the resume command', async () => {
+  it.each(['idle', 'needsInput'] as const)('focuses a live linked %s managed AI session without writing the resume command', async (state) => {
     const store = useWorkspaceStore()
     store.applyLocalTerminalSession('panel-main', {
       id: 'terminal-session-1',
@@ -1492,6 +1492,7 @@ describe('workspace store', () => {
       receivedAt: 500
     })
 
+    store.managedAiSessions.find((session) => session.id === 'codex-session-1')!.state = state
     await expect(store.resumeManagedAiSession('codex', 'codex-session-1')).resolves.toBe(true)
 
     expect(store.activePanelId).toBe('panel-main')
@@ -1541,6 +1542,40 @@ describe('workspace store', () => {
       })
     )
     expect(store.topNotice).toBe('已向所属终端写入 AI 会话恢复命令')
+  })
+
+  it.each(['ended', 'needsInput'] as const)('restores a closed %s conversation even when its shell is still open', async (state) => {
+    const store = useWorkspaceStore()
+    store.applyLocalTerminalSession('panel-main', {
+      id: 'old-shell', kind: 'local', shell: '/bin/bash', cwd: '/work/project'
+    })
+    store.upsertManagedAiSession({
+      source: 'codex', event: 'session_start', sessionId: 'closed-conversation',
+      title: 'Closed conversation', summary: '', receivedAt: 500,
+      panelId: 'panel-main', terminalSessionId: 'old-shell',
+      resumeCommand: "codex resume 'closed-conversation'"
+    })
+    const session = store.managedAiSessions.find((item) => item.id === 'closed-conversation')!
+    session.state = state
+    session.agentLifecycle = 'ended'
+    vi.mocked(window.aiops.writeTerminal).mockClear()
+
+    await expect(store.resumeManagedAiSession('codex', session.id)).resolves.toBe(true)
+
+    expect(store.activePanelId).not.toBe('panel-main')
+    expect(store.panels.find((panel) => panel.id === 'panel-main')?.sessionId).toBe('old-shell')
+    expect(window.aiops.writeTerminal).toHaveBeenCalledTimes(1)
+    expect(window.aiops.writeTerminal).toHaveBeenCalledWith('test-session-local', "codex resume 'closed-conversation'\r")
+
+    store.upsertManagedAiSession({
+      source: 'codex', event: 'session_start', sessionId: 'closed-conversation',
+      title: 'Reopened conversation', summary: '', receivedAt: 600,
+      panelId: store.activePanelId, terminalSessionId: 'test-session-local'
+    })
+    const reopenedPanelId = store.activePanelId
+    await expect(store.resumeManagedAiSession('codex', session.id)).resolves.toBe(true)
+    expect(store.activePanelId).toBe(reopenedPanelId)
+    expect(window.aiops.writeTerminal).toHaveBeenCalledTimes(1)
   })
 
   it('does not resume review-only subagent managed AI sessions even if stale commands exist', async () => {

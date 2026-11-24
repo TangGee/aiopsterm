@@ -1,4 +1,9 @@
 import type { TerminalPanel } from '@/services/terminal/terminalPanelRuntime'
+import type { ManagedAiSession } from './workspaceManagedAiTypes'
+
+export const managedAiSessionCanReuseTerminal = (
+  session: Pick<ManagedAiSession, 'state' | 'agentLifecycle' | 'hibernated'>
+) => session.state !== 'ended' && session.agentLifecycle !== 'ended' && !session.hibernated
 
 type ResumeTerminalPanel = Pick<TerminalPanel, 'sshSession' | 'title'> & {
   terminalLifecycle?: Pick<NonNullable<TerminalPanel['terminalLifecycle']>, 'kind' | 'shell'>

@@ -515,7 +515,7 @@ const upsertSessionForEvent = (event: AiAgentSessionEvent, raw: Record<string, u
   const processId = event.processId || existing?.processId
   const parentProcessId = event.parentProcessId || existing?.parentProcessId
   const processGroupId = event.processGroupId || existing?.processGroupId
-  const agentLifecycle = event.agentLifecycle || existing?.agentLifecycle
+  const agentLifecycle = event.agentLifecycle || (event.event === 'session_start' ? 'idle' : existing?.agentLifecycle)
   const preserveHibernation = existing?.hibernated === true && event.event !== 'session_start'
   const record: ManagedAiSessionRecord = {
     id: event.sessionId,

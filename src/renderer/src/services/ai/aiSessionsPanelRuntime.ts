@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { copyTextToClipboard } from '@/services/app/clipboardRuntime'
 import { localFilesClient } from '@/services/app/localFilesClient'
+import { managedAiSessionCanReuseTerminal } from './managedAiResumeCommandRuntime'
 import {
   managedAiSessionTerminalSwitchTelemetry,
   type ManagedAiSessionTerminalSwitchTelemetry,
@@ -561,7 +562,7 @@ export const useAiSessionsPanelRuntime = (options: AiSessionsPanelRuntimeOptions
     trigger: ManagedAiSessionTerminalSwitchTrigger = 'row-double-click'
   ) => {
     const trace = requestTerminalSwitch(session, trigger)
-    if (focusLinkedPanel(session, trace, 'activated-existing', trigger)) return
+    if (managedAiSessionCanReuseTerminal(session) && focusLinkedPanel(session, trace, 'activated-existing', trigger)) return
     if (canResumeSession(session)) {
       terminalSwitchTelemetry.resumeRequested(trace)
       void workspace.resumeManagedAiSession(session.source, session.id)

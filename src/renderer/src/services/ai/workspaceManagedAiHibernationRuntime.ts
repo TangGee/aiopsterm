@@ -8,7 +8,7 @@ import { terminalClient } from '@/services/terminal/terminalClient'
 import type { I18nKey } from '@/i18n/messages'
 import { isTerminalWorkspacePanel, type TerminalPanel } from '@/services/terminal/terminalPanelRuntime'
 import type { TerminalCommandExecutionOptions, TerminalSecurityDecision } from '@/services/terminal/terminalExecutionRuntime'
-import { resumeCommandForTerminal } from './managedAiResumeCommandRuntime'
+import { managedAiSessionCanReuseTerminal, resumeCommandForTerminal } from './managedAiResumeCommandRuntime'
 import type {
   AiAgentSessionSource,
   AgentHibernationConfig,
@@ -169,7 +169,7 @@ export const createWorkspaceManagedAiHibernationRuntime = (input: {
     const focused = focusManagedAiSession(session.id)
     const targetIds = [focused?.panelId, focused?.terminalSessionId, session.panelId, session.terminalSessionId].filter(Boolean)
     let panel = targetIds.length ? panels.value.find((item) => targetIds.includes(item.id) || (item.sessionId ? targetIds.includes(item.sessionId) : false)) : null
-    if (panel?.sessionId && isTerminalWorkspacePanel(panel) && panel.status !== 'closed' && panel.status !== 'error') {
+    if (managedAiSessionCanReuseTerminal(session) && panel?.sessionId && isTerminalWorkspacePanel(panel) && panel.status !== 'closed' && panel.status !== 'error') {
       return true
     }
     if (!managedAiSessionAllowsResume(session)) {
@@ -181,6 +181,7 @@ export const createWorkspaceManagedAiHibernationRuntime = (input: {
       setTopNotice(i18nText('aiSessions.notice.noResumeCommand'))
       return false
     }
+    panel = null
     if (openLocalTerminalPanel) {
       const opened = await openLocalTerminalPanel({
         title: session.title,
