@@ -11,9 +11,10 @@ let receive: (message: GatewayMessage) => Promise<void>
 let factory: GatewayAdapterFactory
 let write: ReturnType<typeof vi.fn>
 let encrypt: ReturnType<typeof vi.fn>
+let diagnostic: ReturnType<typeof vi.fn>
 let manager: GatewayManager
 const config = () => ({ ...defaultImGatewayConfig, accountId: 'cli_1234567890abcdef', allowedUserIds: ['ou_user'], allowedAssetIds: ['host'] })
-const make = () => new GatewayManager({ read: () => saved, write, encrypt, decrypt: value => value.slice(4), state: new GatewayStateStore(), terminal: { list: async () => [], read: async () => '', write: async () => {} }, adapters: new Map([['feishu', factory], ['another-im', factory], ['infoflow', factory], ['telegram', factory]]), audit: vi.fn() })
+const make = () => new GatewayManager({ read: () => saved, write, encrypt, decrypt: value => value.slice(4), state: new GatewayStateStore(), terminal: { list: async () => [], read: async () => '', write: async () => {} }, adapters: new Map([['feishu', factory], ['another-im', factory], ['infoflow', factory], ['telegram', factory]]), audit: vi.fn(), diagnostic })
 beforeEach(() => {
   saved = { config: config(), encryptedSecret: 'enc:original-secret' }; contexts = []; stops = []
   write = vi.fn((value: GatewaySavedSettings) => { saved = value })
@@ -22,9 +23,31 @@ beforeEach(() => {
     contexts.push(context); const stop = vi.fn(); stops.push(stop)
     return { start: async handler => { receive = handler; context.connection('connected') }, stop, reply: async () => {} }
   }
+  diagnostic = vi.fn()
   manager = make()
 })
 describe('gateway lifecycle and credentials', () => {
+  it('logs configuration and current connection transitions without credentials or stale callbacks', async () => {
+    await manager.initialize()
+    expect(diagnostic).toHaveBeenCalledWith('configured', expect.objectContaining({ enabled: false, provider: 'feishu' }))
+    await manager.save({ config: { ...config(), enabled: true } })
+    expect(diagnostic).toHaveBeenCalledWith('connection', { provider: 'feishu', state: 'connected', reason: '' })
+    const previous = contexts.at(-1)!
+    previous.diagnostic?.('received', { chatType: 'private' })
+    expect(diagnostic).toHaveBeenCalledWith('received', { provider: 'feishu', chatType: 'private' })
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('original-secret')
+    manager.shutdown(); diagnostic.mockClear()
+    previous.connection('connected'); previous.diagnostic?.('received', {})
+    expect(diagnostic).not.toHaveBeenCalled()
+  })
+  it('logs a safe startup failure rather than a raw exception', async () => {
+    saved.config.enabled = true
+    factory = () => { throw new Error('credentials in an SDK exception') }
+    manager = make(); await manager.initialize()
+    expect(diagnostic).toHaveBeenCalledWith('start_failed', { provider: 'feishu', reason: 'IM_GATEWAY_START_FAILED' })
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('credentials')
+    manager.shutdown()
+  })
   it('defaults old Infoflow settings to the public domain and persists domain changes without losing credentials', async () => {
     saved = { config: { ...config(), provider: 'infoflow', accountId: '99', appKey: 'key', enabled: true }, encryptedSecret: 'enc:original-secret' }
     await manager.initialize()

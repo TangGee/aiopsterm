@@ -169,10 +169,15 @@ export class GatewayCore {
       const value = message[field as keyof GatewayMessage]
       return typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\x00-\x1f]/.test(value)
     }) || typeof message.text !== 'string' || !['direct', 'group'].includes(message.conversationType)) return
-    if (!this.active || !this.authorized(message)) return
-    if (!Number.isFinite(message.createdAt) || now - message.createdAt > 300000 || message.createdAt > now + 60000) return
-    if (this.count >= 32) throw new Error('IM_GATEWAY_BUSY')
-    if (!this.options.state.claim(message, now)) return
+    const ignored = (reason: string) => this.options.audit('ignored', message, undefined, { reason })
+    if (!this.active) { ignored('not_active'); return }
+    if (!this.options.policy().allowedUserIds.includes(message.senderId)) { ignored('user_not_allowed'); return }
+    if (!this.authorized(message)) { ignored('group_not_allowed'); return }
+    if (!Number.isFinite(message.createdAt)) { ignored('invalid_timestamp'); return }
+    if (now - message.createdAt > 300000) { ignored('expired'); return }
+    if (message.createdAt > now + 60000) { ignored('future_timestamp'); return }
+    if (this.count >= 32) { ignored('busy'); throw new Error('IM_GATEWAY_BUSY') }
+    if (!this.options.state.claim(message, now)) { ignored('duplicate'); return }
     const key = gatewayConversationKey(message)
     this.lastMessageAt = now
     this.count += 1

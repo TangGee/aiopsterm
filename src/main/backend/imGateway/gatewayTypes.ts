@@ -26,6 +26,7 @@ export type GatewayReply = string | GatewayCard | GatewayImage
 export type GatewayHost = { id: string; name: string; host: string }
 export type GatewayBinding = { sessionId: string; panelId: string }
 export type GatewayAuditFields = {
+  reason?: string
   sourceMessageId?: string
   choiceId?: string
   labelHash?: string
@@ -55,10 +56,12 @@ export type GatewayAdapter = {
   sendScreen?: GatewayScreenSender
   reply: (message: GatewayMessage, text: GatewayReply) => Promise<void>
 }
+export type GatewayDiagnostic = (event: string, fields: Record<string, string | number | boolean>) => void
 export type GatewayAdapterFactory = (context: {
   accountId: string
   appKey?: string
   apiDomain?: string
   secret: string
+  diagnostic?: GatewayDiagnostic
   connection: (state: ImGatewayConnectionState, error?: string) => void
 }) => GatewayAdapter | Promise<GatewayAdapter>

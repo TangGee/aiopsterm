@@ -1,7 +1,8 @@
 import { infoflowApiOrigin } from '@shared/imGatewayInfoflow'
 import { randomUUID } from 'node:crypto'
+import { infoflowFailureFields } from './infoflowDiagnostics'
 import { AdapterQueue } from './adapterUtils'
-import type { GatewayMessage, GatewayScreenSender } from './gatewayTypes'
+import type { GatewayDiagnostic, GatewayMessage, GatewayScreenSender } from './gatewayTypes'
 
 const renderPath = '/api/v1/robot/card/bubble-workflow-card/render'
 export const infoflowRenderUrl = infoflowApiOrigin() + renderPath
@@ -14,6 +15,7 @@ export const createInfoflowScreenSender = (options: {
   queue: AdapterQueue
   accountId: string
   apiDomain?: string
+  diagnostic?: GatewayDiagnostic
   token: () => Promise<string>
   request?: typeof fetch
 }): GatewayScreenSender => {
@@ -37,11 +39,13 @@ export const createInfoflowScreenSender = (options: {
     const attempt: Attempt = { id: randomUUID(), state: 'pending' }
     card.attempts.push(attempt)
     if (card.attempts.length > 64) card.attempts.shift()
+    let stage = 'auth'
     try {
       const token = await options.token()
       if (!await current()) throw new Error('IM_GATEWAY_INFOFLOW_CARD_CANCELLED')
       const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), match => match[0].length + 1)))
       const receiver = { type: message.conversationType === 'group' ? 'group' : 'user', id: message.conversationId }
+      stage = 'card_render'
       const response = await request(renderUrl, {
         method: 'POST', redirect: 'error',
         headers: { Authorization: `Bearer-${token}`, 'Content-Type': 'application/json; charset=utf-8' },
@@ -54,19 +58,24 @@ export const createInfoflowScreenSender = (options: {
           card: { components: [{ component_id: 'terminal_screen', type: 'text', text: `${fence}\n${text}\n${fence}` }], buttons: [] }
         })
       })
-      if (!response.ok) throw new Error('IM_GATEWAY_INFOFLOW_CARD_FAILED')
+      if (!response.ok) {
+        options.diagnostic?.('card_request_failed', { stage, httpStatus: response.status })
+        throw new Error('IM_GATEWAY_INFOFLOW_CARD_FAILED')
+      }
       const result = await response.json()
       const data = result?.data
       if (result?.errcode !== 0 || data?.ok !== true || data?.recognized !== true || data?.updated !== true ||
         typeof data.created !== 'boolean' || data.card_info?.card_id !== cardId ||
         data.receiver?.type !== receiver.type || data.receiver?.id !== receiver.id || data.caller?.caller_name !== callerName) {
+        options.diagnostic?.('card_response_failed', { stage, reason: 'response_contract_rejected', ...infoflowFailureFields({ errcode: result?.errcode }) })
         throw new Error('IM_GATEWAY_INFOFLOW_CARD_FAILED')
       }
       attempt.state = 'succeeded'
       attempt.created = data.created
       if (Number.isSafeInteger(data.card_info.revision)) attempt.revision = data.card_info.revision
       return cardId
-    } catch {
+    } catch (error) {
+      options.diagnostic?.('card_failed', { stage, ...infoflowFailureFields(error) })
       attempt.state = 'failed'
       // Neither instance nor trace IDs provide idempotency. Never retry or send a fallback card.
       throw new Error('IM_GATEWAY_INFOFLOW_CARD_FAILED')

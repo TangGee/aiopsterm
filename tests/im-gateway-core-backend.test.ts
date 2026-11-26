@@ -31,6 +31,29 @@ beforeEach(async () => {
 })
 afterEach(async () => { core.stop(); await core.drain(); await rm(directory, { recursive: true, force: true }) })
 describe('IM gateway core', () => {
+  it.each([
+    [{ senderId: 'unknown' }, 'user_not_allowed'],
+    [{ conversationType: 'group', conversationId: 'unknown' }, 'group_not_allowed'],
+    [{ createdAt: now - 300001 }, 'expired'],
+    [{ createdAt: now + 60001 }, 'future_timestamp'],
+    [{ createdAt: NaN }, 'invalid_timestamp']
+  ] as [Partial<GatewayMessage>, string][])('records why an incoming message is ignored: %s', async (patch, reason) => {
+    const audit = vi.fn()
+    core = new GatewayCore({ policy: () => policy, state, terminal: port, now: () => now, reply: vi.fn(), audit })
+    const incoming = message('/help', patch)
+    await core.receive(incoming); await core.drain()
+    expect(audit).toHaveBeenCalledWith('ignored', incoming, undefined, { reason })
+    expect(audit.mock.calls.some(call => call[0] === 'accepted')).toBe(false)
+    expect(port.write).not.toHaveBeenCalled()
+  })
+  it('reports duplicate delivery while replying only once', async () => {
+    const audit = vi.fn(); const reply = vi.fn(async () => {})
+    core = new GatewayCore({ policy: () => policy, state, terminal: port, now: () => now, reply, audit })
+    const incoming = message('/help')
+    await core.receive(incoming); await core.receive(incoming); await core.drain()
+    expect(reply).toHaveBeenCalledOnce()
+    expect(audit).toHaveBeenCalledWith('ignored', incoming, undefined, { reason: 'duplicate' })
+  })
   it('formats key help in short plain-text groups with usable single-command lines', async () => {
     const help = await receive('/keymap')
     expect(help.split('\n\n').length).toBeGreaterThanOrEqual(5)

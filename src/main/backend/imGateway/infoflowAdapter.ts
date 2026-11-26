@@ -1,6 +1,7 @@
 import { infoflowApiOrigin } from '@shared/imGatewayInfoflow'
-import { Client, Logger, type EventCallback } from '@core-workspace/infoflow-sdk-nodejs'
+import { Client, type EventCallback } from '@core-workspace/infoflow-sdk-nodejs'
 import { createHash } from 'node:crypto'
+import { InfoflowDiagnosticLogger, infoflowFailureFields } from './infoflowDiagnostics'
 import { createInfoflowSocket } from './infoflowSocket'
 import { createInfoflowScreenSender } from './infoflowScreen'
 import type { GatewayAdapter, GatewayAdapterFactory, GatewayMessage } from './gatewayTypes'
@@ -11,17 +12,18 @@ const timestamp = (value: unknown): number => {
   return Number.isFinite(number) && number > 0 ? number < 1e12 ? number * 1000 : number : 0
 }
 
-export const normalizeInfoflowMessage = (event: Parameters<EventCallback>[0], accountId: string): GatewayMessage | undefined => {
+export const normalizeInfoflowMessage = (event: Parameters<EventCallback>[0], accountId: string, ignored: (reason: string) => void = () => {}): GatewayMessage | undefined => {
+  const reject = (reason: string): undefined => { ignored(reason); return undefined }
   const data = event?.data
-  if (!data || !('msgType' in data) || !['text', 'mixed'].includes(data.msgType)) return
+  if (!data || !('msgType' in data) || !['text', 'mixed'].includes(data.msgType)) return reject('unsupported_message_type')
   const raw = data.raw
-  if (!raw || typeof raw !== 'object') return
+  if (!raw || typeof raw !== 'object') return reject('missing_raw_event')
   const direct = data.chatType === 'private'
-  if (!direct && data.chatType !== 'group') return
-  if (raw.agentid !== undefined && gatewayId(raw.agentid) !== accountId || raw.AgentID !== undefined && gatewayId(raw.AgentID) !== accountId) return
+  if (!direct && data.chatType !== 'group') return reject('unsupported_chat_type')
+  if (raw.agentid !== undefined && gatewayId(raw.agentid) !== accountId || raw.AgentID !== undefined && gatewayId(raw.AgentID) !== accountId) return reject('agent_mismatch')
   let senderId: string; let conversationId: string; let messageId: string; let createdAt: number; let text: string
   if (direct) {
-    if (data.msgType !== 'text') return
+    if (data.msgType !== 'text') return reject('unsupported_private_type')
     senderId = gatewayId(raw.FromUserId ?? raw.fromUserId)
     conversationId = gatewayId(raw.FromUserName ?? raw.fromUserName)
     messageId = gatewayId(raw.MsgId ?? raw.msgId)
@@ -33,31 +35,31 @@ export const normalizeInfoflowMessage = (event: Parameters<EventCallback>[0], ac
       messageId = 'hash:' + createHash('sha256').update(JSON.stringify([accountId, senderId, conversationId, createdAt, text])).digest('hex')
     }
   } else {
-    if ((raw.eventtype ?? raw.eventType) !== 'MESSAGE_RECEIVE') return
+    if ((raw.eventtype ?? raw.eventType) !== 'MESSAGE_RECEIVE') return reject('unsupported_group_event')
     const header = raw.message?.header; const body = raw.message?.body
-    if (!header || !Array.isArray(body) || body.length > 100 || header.role === 'robot') return
+    if (!header || !Array.isArray(body) || body.length > 100 || header.role === 'robot') return reject('invalid_group_envelope_or_robot')
     // Only explicit mentions of this robot may control a group-bound terminal.
-    if (!body.some(item => item?.type === 'AT' && gatewayId(item.robotid) === accountId)) return
-    if (body.some(item => !item || !['TEXT', 'AT'].includes(item.type) || item.type === 'TEXT' && typeof item.content !== 'string')) return
+    if (!body.some(item => item?.type === 'AT' && gatewayId(item.robotid) === accountId)) return reject('bot_not_mentioned')
+    if (body.some(item => !item || !['TEXT', 'AT'].includes(item.type) || item.type === 'TEXT' && typeof item.content !== 'string')) return reject('unsupported_group_body')
     senderId = gatewayId(header.fromuserid ?? header.fromUserId)
     conversationId = gatewayId(raw.groupid ?? raw.groupId)
-    if (!/^\d+$/.test(conversationId) || !Number.isSafeInteger(Number(conversationId))) return
+    if (!/^\d+$/.test(conversationId) || !Number.isSafeInteger(Number(conversationId))) return reject('invalid_group_id')
     messageId = gatewayId(header.messageid)
     createdAt = timestamp(header.servertime ?? raw.time)
     text = body.filter(item => item.type === 'TEXT').map(item => item.content).join('').trim()
   }
-  if (!senderId || !conversationId || !messageId || !createdAt || typeof text !== 'string') return
+  if (!senderId) return reject('missing_sender_id')
+  if (!conversationId) return reject('missing_recipient_id')
+  if (!messageId) return reject('missing_message_id')
+  if (!createdAt) return reject('invalid_timestamp')
+  if (typeof text !== 'string') return reject('missing_text')
   const selection = /^\/select ([a-f0-9]{36})$/.exec(text.trim())
   return { provider: 'infoflow', accountId, tenantId: gatewayId(raw.corpid ?? raw.CorpId) || accountId, senderId, conversationId, conversationType: direct ? 'direct' : 'group', messageId: `${direct ? 'private' : 'group'}:${conversationId}:${messageId}`, createdAt, text, ...(selection ? { actionToken: selection[1] } : {}) }
 }
 
-class QuietLogger extends Logger {
-  override error() {} override warn() {} override info() {} override debug() {} override trace() {}
-}
-
 export const createInfoflowAdapter: GatewayAdapterFactory = context => {
   const queue = new AdapterQueue(500)
-  const logger = new QuietLogger()
+  const logger = new InfoflowDiagnosticLogger(context.diagnostic)
   const apiOrigin = infoflowApiOrigin(context.apiDomain)
   const client = new Client({ appId: context.appKey || '', appSecret: context.secret, agentId: context.accountId, baseUrl: `${apiOrigin}/api/v1`, timeout: 15000, logger })
   const ws = createInfoflowSocket({ appId: context.appKey || '', appSecret: context.secret, logger, baseUrl: apiOrigin, endpointTimeout: 15000, wsGateway: 'infoflow-open-gateway.baidu.com' }, queue.abort.signal)
@@ -67,25 +69,33 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
       try {
         if (message.conversationType === 'direct') await client.im.message.sendToUser(message.conversationId, chunk)
         else await client.im.message.sendToGroup(message.conversationId, chunk)
-      } catch { throw new Error('IM_GATEWAY_INFOFLOW_SEND_FAILED') }
+      } catch (error) {
+        context.diagnostic?.('send_failed', { stage: 'send', ...infoflowFailureFields(error) })
+        throw new Error('IM_GATEWAY_INFOFLOW_SEND_FAILED')
+      }
     }, message.conversationType === 'group' ? 3100 : 500)
   }
   const adapter: GatewayAdapter = {
-    sendScreen: createInfoflowScreenSender({ queue, accountId: context.accountId, apiDomain: context.apiDomain, token: () => client.getTokenManager().getAccessToken() }),
+    sendScreen: createInfoflowScreenSender({ queue, accountId: context.accountId, apiDomain: context.apiDomain, diagnostic: context.diagnostic, token: () => client.getTokenManager().getAccessToken() }),
     async start(receive) {
+      context.diagnostic?.('transport', { apiOrigin, wsGateway: 'infoflow-open-gateway.baidu.com' })
       context.connection('connecting')
       ws.on('connected', () => { if (queue.stopped) ws.disconnect(); else context.connection('connected') })
       ws.on('disconnected', () => { if (!queue.stopped) context.connection('reconnecting') })
       ws.on('error', () => { if (!queue.stopped) context.connection('error', 'IM_GATEWAY_INFOFLOW_CONNECTION_FAILED') })
       const handle = async (event: Parameters<EventCallback>[0]) => {
         if (queue.stopped) return
-        const message = normalizeInfoflowMessage(event, context.accountId)
+        if (!event?.data || !('chatType' in event.data)) return
+        const chatType = event.data.chatType === 'private' ? 'private' : event.data.chatType === 'group' ? 'group' : 'unknown'
+        context.diagnostic?.('received', { chatType })
+        const message = normalizeInfoflowMessage(event, context.accountId, reason => context.diagnostic?.('normalize_ignored', { chatType, reason }))
         if (message) {
           try { await receive(message) }
           catch { if (!queue.stopped) context.connection('error', 'IM_GATEWAY_INFOFLOW_RECEIVE_FAILED') }
         }
       }
-      ws.on('private.text', handle); ws.on('group.text', handle); ws.on('group.mixed', handle)
+      // A single wildcard handler also exposes unsupported events without duplicate delivery.
+      ws.on('*', handle)
       try {
         await ws.connect()
         if (queue.stopped) return

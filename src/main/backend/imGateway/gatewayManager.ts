@@ -2,7 +2,7 @@ import { normalizeInfoflowApiDomain } from '@shared/imGatewayInfoflow'
 import { defaultImGatewayConfig, type ImGatewayConfig, type ImGatewaySaveInput, type ImGatewayStatus } from '@shared/contracts/imGateway'
 import { GatewayCore } from './gatewayCore'
 import { GatewayStateStore } from './gatewayState'
-import type { GatewayAdapter, GatewayAdapterFactory, GatewayAudit, GatewayTerminalPort } from './gatewayTypes'
+import type { GatewayAdapter, GatewayAdapterFactory, GatewayAudit, GatewayDiagnostic, GatewayTerminalPort } from './gatewayTypes'
 
 export type GatewaySavedSettings = { config: ImGatewayConfig; encryptedSecret: string }
 const startError = (error: unknown) => error instanceof Error && /^IM_GATEWAY_(TELEGRAM|INFOFLOW)_[A-Z_]+$/.test(error.message) ? error.message : 'IM_GATEWAY_START_FAILED'
@@ -45,6 +45,7 @@ export class GatewayManager {
     state: GatewayStateStore
     terminal: GatewayTerminalPort
     adapters: ReadonlyMap<string, GatewayAdapterFactory>
+    diagnostic?: GatewayDiagnostic
     audit: GatewayAudit
   }) {}
   status(): ImGatewayStatus { return { config: structuredClone(this.config), hasAppSecret: Boolean(this.encryptedSecret), connection: this.connection, error: this.error, pending: this.core?.status.pending || 0, bindings: this.options.state.bindingCount, lastMessageAt: this.core?.status.lastMessageAt } }
@@ -54,7 +55,7 @@ export class GatewayManager {
       this.config = normalizeGatewayConfig(value.config)
       this.encryptedSecret = value.encryptedSecret || ''
       await this.start()
-    } catch (error) { await this.stop(); this.connection = 'error'; this.error = startError(error) }
+    } catch (error) { await this.stop(); this.connection = 'error'; this.error = startError(error); this.diagnose('start_failed', { reason: this.error }) }
   }
   private async stop() {
     this.revision += 1
@@ -66,15 +67,21 @@ export class GatewayManager {
     this.core = undefined
   }
   shutdown() { this.closed = true; this.revision += 1; this.core?.stop(); this.adapter?.stop(); this.connection = 'disabled' }
+  private diagnose(event: string, fields: Record<string, string | number | boolean>) {
+    this.options.diagnostic?.(event, { provider: this.config.provider, ...fields })
+  }
   private async start() {
+    this.diagnose('configured', { enabled: this.config.enabled, accountId: this.config.accountId, apiDomain: this.config.apiDomain || '', allowedUsers: this.config.allowedUserIds.length, allowedGroups: this.config.allowedGroupIds.length })
     if (!this.config.enabled || this.closed) return
     const secret = this.options.decrypt(this.encryptedSecret)
     if (!secret) throw new Error('IM_GATEWAY_SECRET_REQUIRED')
     const factory = this.options.adapters.get(this.config.provider)
     if (!factory) throw new Error('IM_GATEWAY_ADAPTER_UNAVAILABLE')
     const revision = ++this.revision
-    const adapter = await factory({ accountId: this.config.accountId, appKey: this.config.appKey, apiDomain: this.config.apiDomain, secret, connection: (state, error = '') => {
-      if (revision === this.revision && !this.closed) { this.connection = state; this.error = error }
+    const adapter = await factory({ accountId: this.config.accountId, appKey: this.config.appKey, apiDomain: this.config.apiDomain, secret, diagnostic: (event, fields) => {
+      if (revision === this.revision && !this.closed) this.diagnose(event, fields)
+    }, connection: (state, error = '') => {
+      if (revision === this.revision && !this.closed) { this.connection = state; this.error = error; this.diagnose('connection', { state, reason: /^IM_GATEWAY_[A-Z_]+$/.test(error) ? error : error ? 'connection_failed' : '' }) }
     } })
     if (revision !== this.revision || this.closed) { adapter.stop(); return }
     this.adapter = adapter
@@ -97,7 +104,7 @@ export class GatewayManager {
       await this.stop()
       this.options.write({ config, encryptedSecret })
       this.config = config; this.encryptedSecret = encryptedSecret; this.error = ''
-      try { await this.start() } catch (error) { await this.stop(); this.connection = 'error'; this.error = startError(error) }
+      try { await this.start() } catch (error) { await this.stop(); this.connection = 'error'; this.error = startError(error); this.diagnose('start_failed', { reason: this.error }) }
       return this.status()
     })
     this.mutations = mutation.then(() => {}, () => {})

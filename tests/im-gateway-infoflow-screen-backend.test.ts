@@ -28,6 +28,30 @@ beforeEach(() => {
 })
 afterEach(() => { queue.stop(); vi.useRealTimers() })
 describe('Infoflow screen cards', () => {
+  it('records rendering HTTP and business failures without card content or credentials', async () => {
+    const diagnostic = vi.fn()
+    send = createInfoflowScreenSender({ queue, accountId: '99', token, request, diagnostic })
+    request.mockResolvedValueOnce(new Response('private response', { status: 403 }))
+    await expect(send(message, 'private screen')).rejects.toThrow('CARD_FAILED')
+    expect(diagnostic).toHaveBeenCalledWith('card_request_failed', { stage: 'card_render', httpStatus: 403 })
+    request.mockResolvedValueOnce(new Response(JSON.stringify({ errcode: 19, errmsg: 'private response' })))
+    const pending = expect(send(message, 'private screen')).rejects.toThrow('CARD_FAILED')
+    await vi.advanceTimersByTimeAsync(500); await pending
+    expect(diagnostic).toHaveBeenCalledWith('card_response_failed', { stage: 'card_render', reason: 'response_contract_rejected', platformCode: 19 })
+    token.mockRejectedValueOnce(new Error('private token'))
+    const auth = expect(send(message, 'private screen')).rejects.toThrow('CARD_FAILED')
+    await vi.advanceTimersByTimeAsync(500); await auth
+    expect(diagnostic).toHaveBeenCalledWith('card_failed', { stage: 'auth' })
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toMatch(/private|at_test/)
+  })
+  it('records fetch DNS failure from the error cause', async () => {
+    const diagnostic = vi.fn()
+    send = createInfoflowScreenSender({ queue, accountId: '99', token, request, diagnostic })
+    request.mockRejectedValueOnce(Object.assign(new Error('fetch failed'), { cause: { code: 'ENOTFOUND', hostname: 'private host' } }))
+    await expect(send(message, 'private screen')).rejects.toThrow('CARD_FAILED')
+    expect(diagnostic).toHaveBeenCalledWith('card_failed', { stage: 'card_render', networkCode: 'ENOTFOUND' })
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('private')
+  })
   it.each([['apiin.im.baidu.com', 'http://apiin.im.baidu.com'], ['custom.example.com', 'https://custom.example.com']])('uses configured domain %s for card rendering', async (apiDomain, origin) => {
     send = createInfoflowScreenSender({ queue, accountId: '99', token, request, apiDomain })
     await deliver('screen')

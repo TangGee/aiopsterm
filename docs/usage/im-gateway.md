@@ -100,6 +100,30 @@ App Secret 使用操作系统凭据加密保存，不返回设置页、不进入
 - 命令已发送但看不到结果：使用 `/read` 检查屏幕，`/status` 恢复输出订阅。不要因为消息回复失败就重复发送有副作用的命令；先检查桌面终端。
 - 查看 **设置 > 关于 > 打开日志目录** 中的 `aiopsterm-runtime.log`，筛选 `im.gateway`。日志记录消息标识、用户/聊天标识、操作类型和结果，不记录命令、终端输出或凭据。终端选择的 `choice_created`、`choice_selected` 和 `bound` 事件记录来源消息、选择指纹、所选终端会话 ID、实际绑定的 panel/session ID 以及旧绑定 ID；按钮标签和确认标题只记录 SHA-256 摘要，不记录标题明文。卡片点击的初始 `accepted` 事件可能仍为 `action: unknown`，解析后的操作见 `choice_selected`。旧版本没有这些事件时，不能根据后来的绑定状态还原历史点击目标；需要保留原始选择卡片和回执，或在启用新版本后复现。
 
+
+### 如流已连接但没有回复
+
+“已连接”只表示长连接建立；“待处理消息: 0”表示本地当前没有正在处理的消息，不能证明平台已投递消息。使用包含接收诊断日志的新版本，在发生问题的机器上保存并应用配置，再私聊机器人发送一次 `/help`（无需绑定终端）；群聊测试需明确 @ 该机器人。记录发送时间，在上述运行日志中筛选 `im.gateway`；日志 `at` 使用 UTC，末尾 `Z`，北京时间需加 8 小时。
+
+| 日志事件 | 含义与检查方向 |
+| --- | --- |
+| `configured`、`connection` | 当前平台、是否启用、Agent ID、API 域名、允许名单数量和连接状态；若连这些都没有，核对安装版本、当前应用实例及日志目录 |
+| `received` | 如流 SDK 已向本地处理器交付事件；只记录私聊/群聊类型，不记录正文 |
+| `normalize_ignored` | 事件未转换为消息；`missing_sender_id`/`missing_recipient_id`/`missing_message_id` 为缺少对应标识，`agent_mismatch` 为机器人不匹配，`bot_not_mentioned` 为群聊未 @，`unsupported_*` 为不支持的事件或内容类型，`invalid_timestamp` 为时间无效 |
+| `ignored` | 已解析但未执行；`user_not_allowed` 检查日志 senderId 与允许用户 ID，`group_not_allowed` 检查群名单，`expired`/`future_timestamp` 检查机器时钟和消息时间，`duplicate` 表示重复投递，`busy` 表示队列已满 |
+| `accepted` 后有 `replied`/`reply_failed` | 消息已处理；成功提交回复或发送失败。失败时排查应用发送权限、收件人及网络，不要反复发送会修改终端状态的命令 |
+| `sdk_warning`、`sdk_failed`、`start_failed` | SDK 或启动异常。为避免泄密，只输出固定原因类别；`missing_private_message_type` 等表示事件在 SDK 内未正常分发 |
+
+`transport` 记录实际 API origin 与长连接入口 `infoflow-open-gateway.baidu.com`；API 域名设置控制 REST/卡片请求，SDK 长连接入口仍使用该独立网关。网络和鉴权排障看以下字段：
+
+- `stage: auth`：获取应用访问凭证失败；`auth_response_rejected` 表示鉴权接口拒绝或返回缺少凭证，不等同于已经证明 Secret 错误。
+- `stage: endpoint` / `websocket`：获取长连接地址或建立 WebSocket 失败；`endpoint_response` 记录入口 HTTP 状态，业务拒绝见 `endpoint_failed`。
+- `stage: send` / `card_render`：发送消息或渲染卡片失败，分别见 `send_failed` 和 `card_request_failed/card_response_failed/card_failed`。
+- `networkCode: ENOTFOUND/EAI_AGAIN` 或 `dnsFailure: true`：DNS 问题；`ECONNREFUSED` 为连接拒绝，`ECONNRESET` 为连接重置，`timeout: true` 或超时错误码表示超时。
+- `httpStatus`：SDK 或请求层提供的 HTTP 状态，如 401/403/502；`platformCode` 只记录可安全解析的数字平台错误码。没有提供结构化状态的 SDK 错误仅记录阶段与固定类别，不保留原始异常、HTTP 请求体或响应正文。未知字符串错误码不原样输出。
+
+新版本有 `connection: connected`，测试时始终没有 `received` 或 SDK 异常记录，只能定位到 SDK 交付事件之前；需核对开放平台消息订阅、应用/机器人对应关系及是否有其他机器使用相同应用连接，不能据此认定用户 ID 填错。旧版本只记录已接受消息的日志，空日志也可能是本地过滤，不能据此断言平台没有投递。
+
 应用 userData 目录下，`im-gateway.json` 保存网关配置与加密 Secret，`im-gateway-state.json` 保存消息去重凭据和绑定。它们不包含命令历史。状态文件损坏时网关拒绝启动；排障时先退出应用、备份文件，不要在运行中清除去重记录。
 
 ## 按键映射

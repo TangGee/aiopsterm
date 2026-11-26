@@ -28,6 +28,8 @@ describe('IM gateway IPC', () => {
     registerImGatewayIpc({ handle: (name: string, handler: any) => env.handlers.set(name, handler) } as any)
     expect(await call('status')).toMatchObject({ connection: 'disabled', hasAppSecret: false })
     expect(await call('save', { config: config(), appSecret: 'test-secret' })).toMatchObject({ ok: true, status: { connection: 'connected', hasAppSecret: true } })
+    expect(logRuntimeEvent).toHaveBeenCalledWith('info', 'im.gateway.configured', expect.objectContaining({ provider: 'feishu', enabled: true }))
+    expect(logRuntimeEvent).toHaveBeenCalledWith('info', 'im.gateway.connection', { provider: 'feishu', state: 'connected', reason: '' })
     expect(JSON.stringify(env.saved)).not.toContain('test-secret')
     expect(JSON.stringify(await call('status'))).not.toContain(env.saved.encryptedSecret)
     expect(await call('terminals')).toMatchObject({ ok: true, terminals: [{ sessionId: 's', assetId: 'asset' }] })
@@ -40,6 +42,8 @@ describe('IM gateway IPC', () => {
       ['terminal.send_text', { sessionId: 's', text: 'echo private-content' }],
       ['terminal.send_text', { sessionId: 's', text: '\r' }]
     ])
+    await env.receive!({ ...incoming, senderId: 'unauthorized', messageId: 'ignored', text: 'private-content' })
+    expect(logRuntimeEvent).toHaveBeenCalledWith('info', 'im.gateway.ignored', expect.objectContaining({ reason: 'user_not_allowed', senderId: 'unauthorized' }))
     expect(logRuntimeEvent).toHaveBeenCalledWith('info', 'im.gateway.accepted', expect.objectContaining({ action: '/run', messageId: 'command' }))
     expect(JSON.stringify(vi.mocked(logRuntimeEvent).mock.calls)).not.toContain('private-content')
     expect(JSON.stringify(vi.mocked(logRuntimeEvent).mock.calls)).not.toContain('test-secret')
