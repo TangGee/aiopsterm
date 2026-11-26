@@ -27,13 +27,13 @@
 1. 在如流机器人服务号或企业管理后台创建机器人，不勾选“开通官方智能体”（该模式会托管回调，无法配置本接入所需的长连接）。打开应用凭证页，取得 **Agent ID（应用 ID）**、**App Key**、**App Secret**。后台字段称呼可能不同：Agent ID 是数字应用标识，App Key 是 SDK 连接鉴权使用的 `appId/app_key`，二者不能互换。
 2. 在 aiopsterm 选择 **百度如流**，分别填写上述三个字段。Secret 只填密码框。
 3. 授权用户填回调中的 `FromUserId`（私聊）或 `message.header.fromuserid`（群聊），群填 `groupid`。从自己机器人后台的事件调试数据取得这些值，不使用显示名称。私聊回复使用事件中的 `FromUserName`，但授权依据始终是用户 ID。先只授权自己并验证私聊。
-4. 按 [百度官方接入指南](https://aca.bce.baidu.com/doc/Dumate/s/Jmr0c3qns)，在机器人设置中打开 **接收消息服务器**，选择 **使用长连接接收回调** 并保存。确保机器人可用范围包含测试成员，按企业后台要求完成启用、发布或审核。若后台没有长连接选项，需要如流管理员确认该机器人是否具备该能力；当前实现没有 HTTP 回调模式。
+4. 按 [百度官方接入指南](https://aca.bce.baidu.com/doc/Dumate/s/Jmr0c3qns)，进入 **开放配置 > 回调配置 > 接收消息服务器**，点击编辑，选择 **使用长连接接收回调** 并保存。客户端长连接建立不代表该回调设置已配置；确认 **机器人 > 场景配置** 中启用了所测试的单聊或群聊场景。确保机器人可用范围包含测试成员，按企业后台要求完成启用、发布或审核。若后台没有长连接选项，需要如流管理员确认该机器人是否具备该能力；当前实现没有 HTTP 回调模式。
 5. 勾选网关启用并保存，等待已连接。私聊发送 `/help`、`/sessions`；列表中每个终端都带 `/select <一次性令牌>`，复制对应的一整行发给机器人即可绑定。`/new` 和翻页也用列表中的选择命令，不需复制 sessionId。令牌十分钟有效，仅原用户、原聊天可使用一次。
 6. 群聊发送需机器人管理员通过机器人底部 Menu 的“开通API权限”启用“以机器人身份发送消息到群聊”。群聊需授权用户与群、将机器人加入群，并通过如流客户端的 @ 选择器明确选中当前机器人后发送正文。只接收 `MESSAGE_RECEIVE` 且消息体中确实包含该机器人 `robotid` 的消息，不接收 `ALL_MESSAGE_FORWARD`。不要手打名称冒充 @。选择命令前同样要 @机器人。
 
-使用公开包 `@core-workspace/infoflow-sdk-nodejs` 0.1.7；其 [README](https://www.npmjs.com/package/@core-workspace/infoflow-sdk-nodejs) 同时列出内网发布名 `@baidu/infoflow-sdk-nodejs`。桌面通过 `infoflow-open-gateway.baidu.com` 建立长连接，通过 `api.im.baidu.com` 发送消息，不监听公网端口。SDK 日志关闭，防止请求凭据及终端正文出现在日志中。
+使用公开包 `@core-workspace/infoflow-sdk-nodejs` 0.1.7；其 [README](https://www.npmjs.com/package/@core-workspace/infoflow-sdk-nodejs) 同时列出内网发布名 `@baidu/infoflow-sdk-nodejs`。桌面通过 `infoflow-open-gateway.baidu.com` 建立长连接，通过 `api.im.baidu.com` 发送消息，不监听公网端口。SDK 原始日志关闭，诊断仅保留安全字段和计数；含义见 [IM 网关排障](im-gateway.md#如流已连接但没有回复)。
 
-如流终端 TUI 输出已接入轻交互卡主动刷新：持续重绘更新同一张卡片，约 3 秒一次；新的用户交互后使用新卡片，使最新回复出现在聊天底部。设置中的 **API 域名** 默认 `api.im.baidu.com`，使用 HTTPS；内网可改为 `apiin.im.baidu.com`，按平台文档使用 HTTP。仅填域名，留空恢复默认值；保存后鉴权、普通消息、长连接端点发现和卡片刷新统一切换，终端不会重启。同一应用可保留已保存的 Secret。尚未完成公开入口的真实账号联调。轻交互卡只展示终端内容，不带操作按钮，不需要为此配置按钮回调。终端选择仍使用纯文本 `/select` 列表，普通 shell 输出仍批量回传，可随时 `/read` 或 `/screenshot` 查看。原卡状态长期失效时，平台可能重新创建卡片；更新失败会停止当前输出订阅，不自动重试或另发卡，可用 `/status` 或重新绑定恢复。接口及实现边界见[如流 OpenHub 接口边界](../technical/im-gateway.md#如流-openhub-接口边界)。普通文本每段最多 1800 UTF-16 单元，控制键和断线回复复用通用网关逻辑。
+如流终端 TUI 输出已接入轻交互卡主动刷新：持续重绘更新同一张卡片，约 3 秒一次；新的用户交互后使用新卡片，使最新回复出现在聊天底部。设置中的 **API 域名** 默认 `api.im.baidu.com`，使用 HTTPS；内网可改为 `apiin.im.baidu.com`，按平台文档使用 HTTP。仅填域名，留空恢复默认值；保存后 REST 鉴权、普通消息和卡片刷新切换到该域名，终端不会重启。长连接端点发现仍请求独立入口 `infoflow-open-gateway.baidu.com`，不受 API 域名设置控制。同一应用可保留已保存的 Secret。尚未完成公开入口的真实账号联调。轻交互卡只展示终端内容，不带操作按钮，不需要为此配置按钮回调。终端选择仍使用纯文本 `/select` 列表，普通 shell 输出仍批量回传，可随时 `/read` 或 `/screenshot` 查看。原卡状态长期失效时，平台可能重新创建卡片；更新失败会停止当前输出订阅，不自动重试或另发卡，可用 `/status` 或重新绑定恢复。接口及实现边界见[如流 OpenHub 接口边界](../technical/im-gateway.md#如流-openhub-接口边界)。普通文本每段最多 1800 UTF-16 单元，控制键和断线回复复用通用网关逻辑。
 
 截图走 SDK 图片消息，原始 PNG 必须小于 1 MiB；过大、权限不足或发送失败会回复说明，建议用 `/read`。图片仅取绑定终端，不截桌面。群聊图片使用 SDK `sendToGroup(..., 'IMAGE')`，发送不含 data URL 前缀的 Base64，符合[公开机器人文档](https://qy.baidu.com/doc/index.html#/inner_serverapi/robot)；真实企业的图片权限和投递仍需联调，不能由单元测试证明。
 

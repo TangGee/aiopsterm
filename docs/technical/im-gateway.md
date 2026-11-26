@@ -82,7 +82,7 @@
 
 ## 凭据、状态与日志
 
-如流配置包含 `apiDomain`，缺省或留空归一化为 `api.im.baidu.com`，移除首尾空白并转为小写。只接受主机名，不接受协议、端口、路径、用户信息或查询参数。SDK REST/取令牌、长连接端点发现和卡片渲染统一使用此域名；WebSocket 网关仍由现有连接配置及服务端分配，不把 HTTP 域名直接当作 WebSocket 网关。保存域名变更会重启网关连接，同一 Agent/App Key 保留已保存凭据；终端不重启。旧配置加载时自动采用默认值，其他平台不保存此字段。
+如流配置包含 `apiDomain`，缺省或留空归一化为 `api.im.baidu.com`，移除首尾空白并转为小写。只接受主机名，不接受协议、端口、路径、用户信息或查询参数。SDK REST/取令牌和卡片渲染使用此域名；SDK 0.1.7 的长连接端点发现实际访问配置的 `wsGateway`（当前 `infoflow-open-gateway.baidu.com`），随后使用服务端分配的 WebSocket 地址。传入 WSClient 的 REST baseUrl 不改变该发现入口。保存域名变更会重启网关连接，同一 Agent/App Key 保留已保存凭据；终端不重启。旧配置加载时自动采用默认值，其他平台不保存此字段。
 
 配置单独存储在 userData 下的 `im-gateway.json`；Secret 仅经 Electron safeStorage 加密后写入。Linux basic_text 和不可用的系统加密均拒绝保存新凭据。账号、provider 或如流 App Key 改变不能复用旧 Secret。旧飞书配置无需迁移；一次只保存一个活动渠道配置，切换不保留多账号档案。详细接入步骤见 [平台指南](../usage/im-platforms.md)。
 
