@@ -7,6 +7,7 @@ import { GatewayStateStore, gatewayConversationKey } from '../src/main/backend/i
 import type { GatewayCard, GatewayMessage, GatewayPolicy, GatewayReply, GatewayTerminalPort } from '../src/main/backend/imGateway/gatewayTypes'
 import type { ControlTerminalSummary } from '../src/shared/contracts/control'
 import { keyDataForTerminal } from '../src/shared/terminalKeys'
+import { createHash } from 'crypto'
 
 const now = 1800000000000
 let nextMessage = 0
@@ -297,6 +298,40 @@ describe('IM gateway core', () => {
     await receive('', { actionToken: revoked }); await receive('ignored')
     expect(port.write).not.toHaveBeenCalled()
   })
+  it.each([false, true])('keeps card targets stable across list reorder and title change: %s', async (renamed) => {
+    const audit = vi.fn()
+    core = new GatewayCore({ policy: () => policy, state, terminal: port, now: () => now,
+      reply: async (_message, reply) => { replies.push(reply) }, audit })
+    const first = { ...terminals[0], title: 'aiopsterm' }
+    const second = { ...first, panelId: 'drama-panel', sessionId: 'drama-session', title: 'duanju', active: true }
+    terminals = [first, second]
+    await receive('/bind drama-session')
+    await receive('/sessions')
+    const card = replies.at(-1) as GatewayCard
+    const selected = card.buttons.find(button => button.label === 'aiopsterm (Local)')!
+    expect(selected).toBeDefined()
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+    const created = audit.mock.calls.find(call => call[0] === 'choice_created' && call[3]?.choiceId === hash(selected.token))!
+    expect(created[3]).toEqual(expect.objectContaining({ selectedSessionId: 'session', labelHash: hash(selected.label) }))
+
+    terminals = [second, { ...first, active: false, title: renamed ? 'renamed project' : first.title }]
+    await receive('', { actionToken: selected.token })
+    expect(state.binding(gatewayConversationKey(message('')))).toEqual({ sessionId: 'session', panelId: 'panel' })
+    expect(replies.at(-1)).toContain(`已绑定 ${renamed ? 'renamed project' : 'aiopsterm'}`)
+    expect(audit).toHaveBeenCalledWith('choice_selected', expect.anything(), '/bind', created[3])
+    expect(audit).toHaveBeenCalledWith('bound', expect.anything(), '/bind', expect.objectContaining({
+      sessionId: 'session', panelId: 'panel', titleHash: hash(renamed ? 'renamed project' : 'aiopsterm'),
+      previousSessionId: 'drama-session', previousPanelId: 'drama-panel'
+    }))
+    const selectedAuditCount = audit.mock.calls.filter(call => call[0] === 'choice_selected').length
+    await receive('', { actionToken: selected.token })
+    expect(audit.mock.calls.filter(call => call[0] === 'choice_selected')).toHaveLength(selectedAuditCount)
+    const fields = JSON.stringify(audit.mock.calls.map(call => [call[0], call[2], call[3]]))
+    expect(fields).not.toContain(selected.token)
+    expect(fields).not.toContain('aiopsterm')
+    expect(fields).not.toContain('renamed project')
+  })
+
   it('paginates choices and rejects stale or cross-conversation cards', async () => {
     terminals = Array.from({ length: 10 }, (_, index) => ({ ...terminals[0], sessionId: `s-${index}`, title: `Host ${index}` }))
     await receive('/sessions')

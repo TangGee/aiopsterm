@@ -25,6 +25,18 @@ export type GatewayImage = { image: string; valid?: () => Promise<boolean> }
 export type GatewayReply = string | GatewayCard | GatewayImage
 export type GatewayHost = { id: string; name: string; host: string }
 export type GatewayBinding = { sessionId: string; panelId: string }
+export type GatewayAuditFields = {
+  sourceMessageId?: string
+  choiceId?: string
+  labelHash?: string
+  titleHash?: string
+  selectedSessionId?: string
+  sessionId?: string
+  panelId?: string
+  previousSessionId?: string
+  previousPanelId?: string
+}
+export type GatewayAudit = (event: string, message: GatewayMessage, action?: string, fields?: GatewayAuditFields) => void
 export type GatewayScreenSender = (message: GatewayMessage, text: string, previousMessageId?: string) => Promise<string>
 export type GatewayTerminalPort = {
   list: () => Promise<ControlTerminalSummary[]>

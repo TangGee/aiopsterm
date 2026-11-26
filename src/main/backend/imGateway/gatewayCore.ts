@@ -1,11 +1,13 @@
 import { keyDataForTerminal } from '@shared/terminalKeys'
-import { randomBytes } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import { setTimeout as settleTerminalInput } from 'node:timers/promises'
 import { GatewayOutputRelay } from './gatewayOutputRelay'
 import { stripVTControlCharacters } from 'util'
 import type { ControlTerminalSummary } from '@shared/contracts/control'
 import { gatewayConversationKey, GatewayStateStore } from './gatewayState'
-import type { GatewayBinding, GatewayCard, GatewayMessage, GatewayPolicy, GatewayReply, GatewayScreenSender, GatewayTerminalPort } from './gatewayTypes'
+import type { GatewayAudit, GatewayAuditFields, GatewayBinding, GatewayCard, GatewayMessage, GatewayPolicy, GatewayReply, GatewayScreenSender, GatewayTerminalPort } from './gatewayTypes'
+
+const auditHash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 const gatewayActions = new Set(['/help', '/keymap', '/sessions', '/new', '/bind', '/unbind', '/run', '/send', '/key', '/screenshot', '/read', '/interrupt', '/status', '/binding'])
 export const gatewayKeyHelp = [
@@ -71,7 +73,7 @@ export class GatewayCore {
   private active = true
   private queues = new Map<string, Promise<void>>()
   private terminalLocks = new Set<string>()
-  private choices = new Map<string, { key: string; command: string; expires: number }>()
+  private choices = new Map<string, { key: string; command: string; expires: number; audit: GatewayAuditFields }>()
   private disconnected = new WeakSet<GatewayBinding>()
   private relays = new Map<string, GatewayOutputRelay>()
   private count = 0
@@ -84,7 +86,7 @@ export class GatewayCore {
     send?: (message: GatewayMessage, text: string) => Promise<void>
     screenQuietMs?: number
     sendScreen?: GatewayScreenSender
-    audit: (event: string, message: GatewayMessage, action?: string) => void
+    audit: GatewayAudit
     now?: () => number
   }) {}
   get status() { return { pending: this.count, bindings: this.options.state.bindingCount, lastMessageAt: this.lastMessageAt } }
@@ -136,19 +138,29 @@ export class GatewayCore {
   }
   private bind(message: GatewayMessage, key: string, terminal: ControlTerminalSummary) {
     const binding = { sessionId: terminal.sessionId!, panelId: terminal.panelId }
+    const previous = this.options.state.binding(key)
     this.options.state.bind(key, binding)
     this.relays.get(key)?.stop(); this.relays.delete(key)
     this.follow(message, key, binding, terminal)
+    this.options.audit('bound', message, '/bind', {
+      ...binding, titleHash: auditHash(terminal.title),
+      ...(previous ? { previousSessionId: previous.sessionId, previousPanelId: previous.panelId } : {})
+    })
     return `已绑定 ${terminal.title}。直接发送文字即可输入并回车，输出会自动回传。/sessions 切换终端，/unbind 解除绑定。`
   }
-  private card(key: string, title: string, text: string, buttons: { label: string; command: string }[]): GatewayCard {
+  private card(message: GatewayMessage, key: string, title: string, text: string, buttons: { label: string; command: string }[]): GatewayCard {
     const now = this.options.now?.() ?? Date.now()
     for (const [token, entry] of this.choices) if (entry.expires < now) this.choices.delete(token)
     while (this.choices.size + buttons.length > 2000) this.choices.delete(this.choices.keys().next().value!)
     return { title, text, buttons: buttons.map(button => {
       const token = randomBytes(18).toString('hex')
-      this.choices.set(token, { key, command: button.command, expires: now + 600000 })
-      return { label: gatewayOutput(button.label).slice(0, 100), token }
+      const label = gatewayOutput(button.label).slice(0, 100)
+      const action = button.command.split(' ', 1)[0]
+      const audit = { sourceMessageId: message.messageId, choiceId: auditHash(token), labelHash: auditHash(label),
+        ...(action === '/bind' ? { selectedSessionId: button.command.slice(6) } : {}) }
+      this.choices.set(token, { key, command: button.command, expires: now + 600000, audit })
+      this.options.audit('choice_created', message, action, audit)
+      return { label, token }
     }) }
   }
   async receive(message: GatewayMessage): Promise<void> {
@@ -196,6 +208,7 @@ export class GatewayCore {
       if (!choice || choice.key !== key || choice.expires < (this.options.now?.() ?? Date.now())) return '卡片已过期，请重新发送 /sessions。'
       this.choices.delete(message.actionToken)
       text = choice.command
+      this.options.audit('choice_selected', message, text.split(' ', 1)[0], choice.audit)
     }
     const match = text.trim().match(/^(\/\w+)(?:\s+([\s\S]*))?$/)
     const action = match && gatewayActions.has(match[1]) ? match[1] : ''
@@ -222,7 +235,7 @@ export class GatewayCore {
       if (start > 0) buttons.push({ label: '上一页', command: `${action} ${page - 1}` })
       if (start + 8 < entries.length) buttons.push({ label: '下一页', command: `${action} ${page + 1}` })
       buttons.push({ label: action === '/sessions' ? '新建终端' : '已打开的终端', command: action === '/sessions' ? '/new' : '/sessions' })
-      return this.card(key, action === '/sessions' ? '选择终端' : '新建终端', entries.length ? `选择对应项即可绑定并开始对话。第 ${page + 1} 页` : '暂无可用终端，可新建或在桌面检查授权和连接。', buttons)
+      return this.card(message, key, action === '/sessions' ? '选择终端' : '新建终端', entries.length ? `选择对应项即可绑定并开始对话。第 ${page + 1} 页` : '暂无可用终端，可新建或在桌面检查授权和连接。', buttons)
     }
     if (action === '/new') {
       const assetId = argument.startsWith('open:asset:') ? argument.slice(11) : undefined

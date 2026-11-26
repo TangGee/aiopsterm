@@ -1,7 +1,7 @@
 import { defaultImGatewayConfig, type ImGatewayConfig, type ImGatewaySaveInput, type ImGatewayStatus } from '@shared/contracts/imGateway'
 import { GatewayCore } from './gatewayCore'
 import { GatewayStateStore } from './gatewayState'
-import type { GatewayAdapter, GatewayAdapterFactory, GatewayMessage, GatewayTerminalPort } from './gatewayTypes'
+import type { GatewayAdapter, GatewayAdapterFactory, GatewayAudit, GatewayTerminalPort } from './gatewayTypes'
 
 export type GatewaySavedSettings = { config: ImGatewayConfig; encryptedSecret: string }
 const startError = (error: unknown) => error instanceof Error && /^IM_GATEWAY_(TELEGRAM|INFOFLOW)_[A-Z_]+$/.test(error.message) ? error.message : 'IM_GATEWAY_START_FAILED'
@@ -44,7 +44,7 @@ export class GatewayManager {
     state: GatewayStateStore
     terminal: GatewayTerminalPort
     adapters: ReadonlyMap<string, GatewayAdapterFactory>
-    audit: (event: string, message: GatewayMessage, action?: string) => void
+    audit: GatewayAudit
   }) {}
   status(): ImGatewayStatus { return { config: structuredClone(this.config), hasAppSecret: Boolean(this.encryptedSecret), connection: this.connection, error: this.error, pending: this.core?.status.pending || 0, bindings: this.options.state.bindingCount, lastMessageAt: this.core?.status.lastMessageAt } }
   async initialize() {

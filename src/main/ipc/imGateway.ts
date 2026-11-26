@@ -29,8 +29,8 @@ export const registerImGatewayIpc = (ipcMain: IpcMain) => {
           ['telegram', async context => (await import('../backend/imGateway/telegramAdapter.js')).createTelegramAdapter(context)],
           ['infoflow', async context => (await import('../backend/imGateway/infoflowAdapter.js')).createInfoflowAdapter(context)]
         ]),
-        audit: (event, message, action) => logRuntimeEvent(event.endsWith('failed') ? 'warn' : 'info', `im.gateway.${event}`, {
-          provider: message.provider, messageId: message.messageId, senderId: message.senderId, conversationId: message.conversationId, action
+        audit: (event, message, action, fields) => logRuntimeEvent(event.endsWith('failed') ? 'warn' : 'info', `im.gateway.${event}`, {
+          provider: message.provider, messageId: message.messageId, senderId: message.senderId, conversationId: message.conversationId, action, ...fields
         })
       })
       await manager.initialize()
