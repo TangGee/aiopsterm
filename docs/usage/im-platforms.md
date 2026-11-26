@@ -33,7 +33,7 @@
 
 使用公开包 `@core-workspace/infoflow-sdk-nodejs` 0.1.7；其 [README](https://www.npmjs.com/package/@core-workspace/infoflow-sdk-nodejs) 同时列出内网发布名 `@baidu/infoflow-sdk-nodejs`。桌面通过 `infoflow-open-gateway.baidu.com` 建立长连接，通过 `api.im.baidu.com` 发送消息，不监听公网端口。SDK 日志关闭，防止请求凭据及终端正文出现在日志中。
 
-如流平台支持在用户点击交互卡片按钮后，通过回调响应刷新原卡片；此能力已由用户提供的 OpenHub 文档确认。aiopsterm 当前仍使用纯文本列表，尚未实现交互卡片发送、按钮回调和原卡片刷新。无须点击、由应用主动更新卡片的接口仍待确认，不能把按钮回调刷新视为终端输出的自动持续更新。接口证据、现有接入差异及待验证条件见[如流 OpenHub 接口边界](../technical/im-gateway.md#如流-openhub-接口边界)。普通 shell 输出批量回传；TUI 画面连续重绘时等待最后一次终端输出之后 4 秒再发送最终屏幕。动画一直不停时不会持续推送，可随时 `/read` 或 `/screenshot` 主动查看。文本每段最多 1800 UTF-16 单元；所有控制键和断线回复复用通用网关逻辑。
+如流轻交互卡支持通过渲染接口和消息更新替换原卡片，不重复发送新卡；机器人回调响应仅确认事件接收。aiopsterm 当前仍使用纯文本列表，尚未实现轻交互卡发送与主动刷新。已确认行为及待补齐的接口细节见[如流 OpenHub 接口边界](../technical/im-gateway.md#如流-openhub-接口边界)。普通 shell 输出批量回传；TUI 画面连续重绘时等待最后一次终端输出之后 4 秒再发送最终屏幕。动画一直不停时不会持续推送，可随时 `/read` 或 `/screenshot` 主动查看。文本每段最多 1800 UTF-16 单元；所有控制键和断线回复复用通用网关逻辑。
 
 截图走 SDK 图片消息，原始 PNG 必须小于 1 MiB；过大、权限不足或发送失败会回复说明，建议用 `/read`。图片仅取绑定终端，不截桌面。群聊图片使用 SDK `sendToGroup(..., 'IMAGE')`，发送不含 data URL 前缀的 Base64，符合[公开机器人文档](https://qy.baidu.com/doc/index.html#/inner_serverapi/robot)；真实企业的图片权限和投递仍需联调，不能由单元测试证明。
 
