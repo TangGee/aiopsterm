@@ -37,7 +37,7 @@ export type GatewayAuditFields = {
   previousPanelId?: string
 }
 export type GatewayAudit = (event: string, message: GatewayMessage, action?: string, fields?: GatewayAuditFields) => void
-export type GatewayScreenSender = (message: GatewayMessage, text: string, previousMessageId?: string) => Promise<string>
+export type GatewayScreenSender = (message: GatewayMessage, text: string, previousMessageId?: string, valid?: () => Promise<boolean>) => Promise<string>
 export type GatewayTerminalPort = {
   list: () => Promise<ControlTerminalSummary[]>
   hosts?: () => Promise<GatewayHost[]>

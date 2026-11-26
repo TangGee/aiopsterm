@@ -33,7 +33,7 @@
 
 使用公开包 `@core-workspace/infoflow-sdk-nodejs` 0.1.7；其 [README](https://www.npmjs.com/package/@core-workspace/infoflow-sdk-nodejs) 同时列出内网发布名 `@baidu/infoflow-sdk-nodejs`。桌面通过 `infoflow-open-gateway.baidu.com` 建立长连接，通过 `api.im.baidu.com` 发送消息，不监听公网端口。SDK 日志关闭，防止请求凭据及终端正文出现在日志中。
 
-如流轻交互卡支持通过渲染接口和消息更新替换原卡片，不重复发送新卡；机器人回调响应仅确认事件接收。aiopsterm 当前仍使用纯文本列表，尚未实现轻交互卡发送与主动刷新。已确认行为及待补齐的接口细节见[如流 OpenHub 接口边界](../technical/im-gateway.md#如流-openhub-接口边界)。普通 shell 输出批量回传；TUI 画面连续重绘时等待最后一次终端输出之后 4 秒再发送最终屏幕。动画一直不停时不会持续推送，可随时 `/read` 或 `/screenshot` 主动查看。文本每段最多 1800 UTF-16 单元；所有控制键和断线回复复用通用网关逻辑。
+如流终端 TUI 输出已接入轻交互卡主动刷新：持续重绘更新同一张卡片，约 3 秒一次；新的用户交互后使用新卡片，使最新回复出现在聊天底部。代码使用文档线上内网地址 `http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`，运行机器须可达该地址；尚未完成真实账号联调。轻交互卡只展示终端内容，不带操作按钮，不需要为此配置按钮回调。终端选择仍使用纯文本 `/select` 列表，普通 shell 输出仍批量回传，可随时 `/read` 或 `/screenshot` 查看。原卡状态长期失效时，平台可能重新创建卡片；更新失败会停止当前输出订阅，不自动重试或另发卡，可用 `/status` 或重新绑定恢复。接口及实现边界见[如流 OpenHub 接口边界](../technical/im-gateway.md#如流-openhub-接口边界)。普通文本每段最多 1800 UTF-16 单元，控制键和断线回复复用通用网关逻辑。
 
 截图走 SDK 图片消息，原始 PNG 必须小于 1 MiB；过大、权限不足或发送失败会回复说明，建议用 `/read`。图片仅取绑定终端，不截桌面。群聊图片使用 SDK `sendToGroup(..., 'IMAGE')`，发送不含 data URL 前缀的 Base64，符合[公开机器人文档](https://qy.baidu.com/doc/index.html#/inner_serverapi/robot)；真实企业的图片权限和投递仍需联调，不能由单元测试证明。
 

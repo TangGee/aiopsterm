@@ -1,0 +1,160 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AdapterQueue } from '../src/main/backend/imGateway/adapterUtils'
+import { createInfoflowScreenSender, infoflowRenderUrl } from '../src/main/backend/imGateway/infoflowScreen'
+import type { GatewayMessage, GatewayScreenSender } from '../src/main/backend/imGateway/gatewayTypes'
+
+vi.mock('node:timers/promises', () => ({ setTimeout: (ms: number, _value: unknown, options: { signal: AbortSignal }) => new Promise<void>((resolve, reject) => {
+  const timer = setTimeout(resolve, ms)
+  options.signal.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('aborted')) }, { once: true })
+}) }))
+const message: GatewayMessage = { provider: 'infoflow', accountId: '99', tenantId: 'tenant', conversationId: 'alice', senderId: 'user-id', conversationType: 'direct', messageId: 'message', text: '', createdAt: 0 }
+let queue: AdapterQueue
+let request: ReturnType<typeof vi.fn<typeof fetch>>
+let token: ReturnType<typeof vi.fn<() => Promise<string>>>
+let send: GatewayScreenSender
+const response = (body: any, created = true) => ({ errcode: 0, data: { ok: true, recognized: true, updated: true, created, caller: body.caller, receiver: body.receiver, card_info: { card_id: body.card_id, revision: created ? 1 : 2 } } })
+const bodyAt = (index: number) => JSON.parse(request.mock.calls[index][1]!.body as string)
+const deliver = async (text: string, previousId?: string, target = message) => {
+  const pending = send(target, text, previousId)
+  await vi.advanceTimersByTimeAsync(target.conversationType === 'group' ? 3100 : 500)
+  return pending
+}
+beforeEach(() => {
+  vi.useFakeTimers()
+  queue = new AdapterQueue(500)
+  token = vi.fn(async () => 'at_test')
+  request = vi.fn(async (_url, init) => new Response(JSON.stringify(response(JSON.parse(init!.body as string)))))
+  send = createInfoflowScreenSender({ queue, accountId: '99', token, request })
+})
+afterEach(() => { queue.stop(); vi.useRealTimers() })
+describe('Infoflow screen cards', () => {
+  it('creates one display-only card and updates its identity with new request instances', async () => {
+    const id = await deliver('first')
+    request.mockImplementation(async (_url, init) => new Response(JSON.stringify(response(JSON.parse(init!.body as string), false))))
+    expect(await deliver('second', id)).toBe(id)
+    expect(await deliver('third', id)).toBe(id)
+    const bodies = [0, 1, 2].map(bodyAt)
+    expect(new Set(bodies.map(body => body.card_id))).toEqual(new Set([id]))
+    expect(new Set(bodies.map(body => body.card_instance_id)).size).toBe(3)
+    for (const body of bodies) {
+      expect(body).toMatchObject({ card_type: 'general_form', receiver: { type: 'user', id: 'alice' }, caller: { caller_name: 'aiopsterm_terminal_output' }, refresh_default_intermediate_state: false })
+      expect(body.card.buttons).toEqual([])
+      expect(body.card.components).toHaveLength(1)
+      expect(body.card.components[0]).toMatchObject({ component_id: 'terminal_screen', type: 'text' })
+    }
+    expect(bodies[1].card.components[0].text).toBe('```\nsecond\n```')
+    expect(request.mock.calls[0][0]).toBe(infoflowRenderUrl)
+    expect(request.mock.calls[0][1]).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer-at_test', 'Content-Type': 'application/json; charset=utf-8' } })
+  })
+  it('uses a new identity for the next interaction and accepts server-side recreation', async () => {
+    const id = await deliver('first')
+    expect(await deliver('expired state', id)).toBe(id)
+    expect(await deliver('next interaction')).not.toBe(id)
+    expect(request).toHaveBeenCalledTimes(3)
+  })
+  it('preserves markdown-like terminal output within a complete code fence', async () => {
+    const text = '# Heading\n```\n  nested\n````\n[link](https://example.com)'
+    await deliver(text)
+    expect(bodyAt(0).card.components[0].text).toBe('`````\n' + text + '\n`````')
+  })
+  it('routes groups with their original string ID', async () => {
+    await deliver('group screen', undefined, { ...message, conversationType: 'group', conversationId: '9223372036854775810' })
+    expect(bodyAt(0).receiver).toEqual({ type: 'group', id: '9223372036854775810' })
+  })
+  it.each(['conversationId', 'senderId', 'tenantId', 'accountId', 'conversationType'] as const)('never reuses an existing card across a different %s', async field => {
+    const id = await deliver('private')
+    const other = { ...message, [field]: field === 'conversationType' ? 'group' : 'other' } as GatewayMessage
+    const pending = send(other, 'must not send', id).catch(error => error)
+    await vi.advanceTimersByTimeAsync(3100)
+    expect(await pending).toBeInstanceOf(Error)
+    expect(request).toHaveBeenCalledOnce()
+  })
+  it.each(['errcode', 'ok', 'recognized', 'updated', 'card_id', 'receiver', 'caller', 'created'])('rejects invalid %s without a fallback send or retry', async field => {
+    const id = await deliver('first')
+    request.mockImplementation(async (_url, init) => {
+      const result = response(JSON.parse(init!.body as string), false)
+      if (field === 'errcode') result.errcode = 1
+      else if (field === 'card_id') result.data.card_info.card_id = 'another-card'
+      else if (field === 'receiver') result.data.receiver = { type: 'user', id: 'another-user' }
+      else if (field === 'caller') result.data.caller = { caller_name: 'another-caller' }
+      else if (field === 'created') delete (result.data as any).created
+      else (result.data as any)[field] = false
+      return new Response(JSON.stringify(result))
+    })
+    const pending = send(message, 'changed', id).catch(error => error)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(await pending).toBeInstanceOf(Error)
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+  it.each(['network', 'http', 'json', 'token'])('does not retry a %s failure', async failure => {
+    if (failure === 'network') request.mockRejectedValue(new Error('private error'))
+    if (failure === 'http') request.mockResolvedValue(new Response('', { status: 500 }))
+    if (failure === 'json') request.mockResolvedValue(new Response('bad JSON'))
+    if (failure === 'token') token.mockRejectedValue(new Error('private token error'))
+    const pending = send(message, 'screen').catch(error => error)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect((await pending).message).toBe('IM_GATEWAY_INFOFLOW_CARD_FAILED')
+    expect(request).toHaveBeenCalledTimes(failure === 'token' ? 0 : 1)
+  })
+  it('serializes updates while a prior network request is still in flight', async () => {
+    const id = await deliver('first')
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    request.mockImplementationOnce(async (_url, init) => { await gate; return new Response(JSON.stringify(response(JSON.parse(init!.body as string), false))) })
+    const second = send(message, 'second', id)
+    await vi.advanceTimersByTimeAsync(500)
+    const third = send(message, 'third', id)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(request).toHaveBeenCalledTimes(2)
+    release(); await second; await vi.advanceTimersByTimeAsync(500); await third
+    expect([bodyAt(1).card.components[0].text, bodyAt(2).card.components[0].text]).toEqual(['```\nsecond\n```', '```\nthird\n```'])
+  })
+  it('rechecks binding validity after queueing and after token acquisition', async () => {
+    await deliver('first')
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const blocker = queue.run(async () => gate)
+    await vi.advanceTimersByTimeAsync(0)
+    let valid = true
+    const pending = send(message, 'queued', undefined, async () => valid).catch(error => error)
+    await vi.advanceTimersByTimeAsync(0); valid = false; release(); await blocker
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await pending).toBeInstanceOf(Error)
+    expect(request).toHaveBeenCalledOnce()
+    valid = true
+    token.mockImplementationOnce(async () => { valid = false; return 'at_test' })
+    const next = send(message, 'revoked', undefined, async () => valid).catch(error => error)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await next).toBeInstanceOf(Error)
+    expect(request).toHaveBeenCalledOnce()
+  })
+  it('times out a stalled render request without retrying', async () => {
+    request.mockImplementation(async (_url, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(new Error('timeout')), { once: true })
+    }))
+    const timeout = new AbortController()
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal)
+    const pending = send(message, 'screen').catch(error => error)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(spy).toHaveBeenCalledWith(15000)
+    timeout.abort()
+    expect((await pending).message).toBe('IM_GATEWAY_INFOFLOW_CARD_FAILED')
+    expect(request).toHaveBeenCalledOnce()
+    spy.mockRestore()
+  })
+  it('aborts in-flight requests and never starts queued requests after stop', async () => {
+    let signal!: AbortSignal
+    request.mockImplementation(async (_url, init) => {
+      signal = init!.signal!
+      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }))
+    })
+    const first = send(message, 'first').catch(error => error)
+    await vi.advanceTimersByTimeAsync(0)
+    const second = send(message, 'second').catch(error => error)
+    queue.stop()
+    expect(await first).toBeInstanceOf(Error)
+    expect(await second).toBeInstanceOf(Error)
+    expect(signal.aborted).toBe(true)
+    expect(request).toHaveBeenCalledOnce()
+  })
+})

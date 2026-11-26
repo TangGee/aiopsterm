@@ -22,6 +22,21 @@ const fixture = (sendScreen?: GatewayScreenSender) => {
   return { terminal, send, valid, failed }
 }
 describe('gateway terminal output', () => {
+  it.each(['pause', 'stop', 'input', 'authorization'])('invalidates a queued screen send after %s', async change => {
+    const screen = vi.fn<GatewayScreenSender>(async () => 'card')
+    const { valid } = fixture(screen)
+    publishTerminalOutput('session', '\x1b[2J\x1b[Hscreen')
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(screen).toHaveBeenCalledOnce()
+    const maySend = screen.mock.calls[0][3]!
+    expect(await maySend()).toBe(true)
+    if (change === 'pause') relay!.pause()
+    if (change === 'stop') relay!.stop()
+    if (change === 'input') relay!.beginInput()
+    if (change === 'authorization') valid.mockResolvedValue(false)
+    expect(await maySend()).toBe(false)
+  })
+
   it('waits for redraw silence on channels without editable messages, retaining the final screen', async () => {
     const terminal: GatewayTerminalPort = {
       list: async () => [], write: async () => {}, read: vi.fn(async () => 'final answer'),
@@ -306,12 +321,12 @@ describe('gateway terminal output', () => {
     }
     expect(send).not.toHaveBeenCalled()
     expect(screen).toHaveBeenCalledTimes(4)
-    expect(screen.mock.calls[0]).toEqual([message, 'Answer\nWorking 0s', undefined])
+    expect(screen.mock.calls[0]).toEqual([message, 'Answer\nWorking 0s', undefined, expect.any(Function)])
     expect(screen.mock.calls.slice(1).every(call => call[2] === 'output-card')).toBe(true)
     vi.mocked(terminal.read).mockResolvedValue('Answer\nFinished')
     publishTerminalOutput('session', '\x1b[Hfinal')
     await vi.advanceTimersByTimeAsync(3000)
-    expect(screen).toHaveBeenLastCalledWith(message, 'Answer\nFinished', 'output-card')
+    expect(screen).toHaveBeenLastCalledWith(message, 'Answer\nFinished', 'output-card', expect.any(Function))
     const sent = screen.mock.calls.length
     vi.mocked(terminal.read).mockResolvedValue('Answer   \nFinished  \n\n')
     publishTerminalOutput('session', '\x1b[Hpadding only')
@@ -334,7 +349,7 @@ describe('gateway terminal output', () => {
     expect(screen).toHaveBeenCalledOnce()
     vi.mocked(terminal.read).mockResolvedValue('Answer complete')
     await vi.advanceTimersByTimeAsync(3000)
-    expect(screen).toHaveBeenLastCalledWith(message, 'Answer complete', 'output-card')
+    expect(screen).toHaveBeenLastCalledWith(message, 'Answer complete', 'output-card', expect.any(Function))
   })
   it('waits for a slow card creation before sending the latest screen to the same card', async () => {
     let finish!: (id: string) => void
@@ -349,7 +364,7 @@ describe('gateway terminal output', () => {
     expect(terminal.read).toHaveBeenCalledOnce()
     finish('output-card'); await relay!.drain(); await vi.advanceTimersByTimeAsync(3000)
     expect(screen).toHaveBeenCalledTimes(2)
-    expect(screen).toHaveBeenLastCalledWith(message, 'Final screen', 'output-card')
+    expect(screen).toHaveBeenLastCalledWith(message, 'Final screen', 'output-card', expect.any(Function))
   })
   it('does not reuse an in-flight old output card after a new input', async () => {
     let finish!: (id: string) => void
@@ -360,7 +375,7 @@ describe('gateway terminal output', () => {
     relay!.beginInput()
     vi.mocked(terminal.read).mockResolvedValue('new answer'); publishTerminalOutput('session', '\x1b[Hnew')
     finish('old-card'); await relay!.drain(); await vi.advanceTimersByTimeAsync(3000)
-    expect(screen).toHaveBeenLastCalledWith(message, 'new answer', undefined)
+    expect(screen).toHaveBeenLastCalledWith(message, 'new answer', undefined, expect.any(Function))
   })
   it('stops after screen updates fail rather than falling back to repeated new messages', async () => {
     const screen = vi.fn<GatewayScreenSender>().mockResolvedValueOnce('output-card').mockRejectedValue(new Error('deleted card'))
@@ -382,7 +397,7 @@ describe('gateway terminal output', () => {
     expect(sendScreen).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1000)
     expect(sendScreen).toHaveBeenCalledOnce()
-    expect(sendScreen).toHaveBeenCalledWith(message, expect.stringContaining('2. Skip'), undefined)
+    expect(sendScreen).toHaveBeenCalledWith(message, expect.stringContaining('2. Skip'), undefined, expect.any(Function))
     await vi.advanceTimersByTimeAsync(10000)
     expect(sendScreen).toHaveBeenCalledOnce()
     expect(terminal.read).toHaveBeenCalledTimes(2)

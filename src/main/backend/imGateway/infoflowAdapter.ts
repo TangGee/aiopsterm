@@ -1,6 +1,7 @@
 import { Client, Logger, type EventCallback } from '@core-workspace/infoflow-sdk-nodejs'
 import { createHash } from 'node:crypto'
 import { createInfoflowSocket } from './infoflowSocket'
+import { createInfoflowScreenSender } from './infoflowScreen'
 import type { GatewayAdapter, GatewayAdapterFactory, GatewayMessage } from './gatewayTypes'
 import { AdapterQueue, gatewayId, pngBytes, textChunks } from './adapterUtils'
 
@@ -68,7 +69,7 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
     }, message.conversationType === 'group' ? 3100 : 500)
   }
   const adapter: GatewayAdapter = {
-    screenQuietMs: 4000,
+    sendScreen: createInfoflowScreenSender({ queue, accountId: context.accountId, token: () => client.getTokenManager().getAccessToken() }),
     async start(receive) {
       context.connection('connecting')
       ws.on('connected', () => { if (queue.stopped) ws.disconnect(); else context.connection('connected') })

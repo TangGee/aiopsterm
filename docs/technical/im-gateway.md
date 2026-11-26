@@ -19,7 +19,7 @@
 - `infoflowAdapter.ts`：使用 `@core-workspace/infoflow-sdk-nodejs` 0.1.7 的 Client/WSClient。Agent ID 用于消息发送，App Key 作为 SDK appId 用于鉴权。显式关闭 SDK 日志；连接入口和所有回调检查停止状态，SDK 迟到连接完成后再次 disconnect。发送队列停止后拒绝新任务；已开始的 SDK 请求最多等待其超时，不保证撤回网络中已发出的请求。
 - 如流私聊保留 FromUserId 授权身份与 FromUserName 回复目标；拒绝含竖线的目标以避免 SDK 多收件人语义。群聊仅接受 MESSAGE_RECEIVE、当前 agentid 和明确 AT robotid，不处理全量转发；私聊缺少 MsgId 时以 accountId、发送者、回复目标、创建时间和正文的 SHA-256 作为保守去重 ID，同秒同文可能合并，哈希不保存正文。大整数消息 ID 必须以字符串保持精度，不接受不安全的数值 ID。选择列表输出 `/select <令牌>`，适配器将其规范化为 actionToken，仍由核心验证原用户/聊天和一次性消费，不绕过授权。
 - `adapterUtils.ts`：新适配器的发送队列、分段和 PNG 校验。Telegram 最小发送间隔一秒；如流私聊半秒，群消息发送后保留 3.1 秒间隔作为兼容旧接入的保守策略；新机器人平台限额与接口边界见下节。队列停止取消等待。图片发送排队后重新检查绑定授权；如流 PNG 上限小于 1 MiB，Telegram PNG 上限 8 MiB。
-- 如流通过 `screenQuietMs: 4000` 让输出订阅等待重绘静止，不模拟可编辑卡片。初始读屏和最终屏幕仍从精确绑定读取；等待期间继续验证授权及断开状态。普通追加输出不受该等待影响。Telegram sendScreen 将长屏幕截断到消息长度限制，编辑失败不回退为新消息。
+- 如流通过 `infoflowScreen.ts` 实现 `sendScreen`，持续重绘以轻交互卡主动替换同一卡片，复用输出订阅约 3 秒的刷新节流，不再等待 4 秒静止。`GatewayScreenSender` 接收可选的发送有效性检查，排队及取得令牌后复核绑定和输出代次，停止时中止请求。Telegram sendScreen 将长屏幕截断到消息长度限制，编辑失败不回退为新消息。
 
 增加渠道时，实现适配器、把厂商事件规范化为统一消息、在注册表添加 provider，并增加配置界面和厂商协议用例。必须保留核心授权与去重检查，不能让适配器直接调用终端。当前配置只启用一个 provider/account，并未实现多渠道同时连接。
 
@@ -33,7 +33,11 @@
 - 鉴权：获取 app_access_token 时提交小写 MD5 后的 App Secret；消息请求头为 `Authorization: Bearer-at_xxxxxx`，不是空格分隔的标准 Bearer 写法。文档 token 有效期为 7200 秒，应提前刷新。设置页仍填写原始 Secret，由 SDK 计算摘要，不应让用户预先 MD5 后再填入。
 - 群消息 `clientmsgid` 用于去重，必须唯一；`clienttime` 的参数表标为必填，但正文允许缺省由服务端填当前毫秒时间，不能传 0。当前 SDK 使用 `Date.now()` 生成 clientmsgid、未发送 clienttime；适配器串行限速，不做发送重试。后续若加入重试，应复用同次操作的标识，不能生成新标识重复发送。
 - 交互卡片发送：`POST /robot/group/sendInteractionMsg`，请求头包含 `X-OP-CORP-ID`、`X-OP-AGENT-ID` 和上述 Authorization；返回 receivers 中包含 msg_id、card_id、modify_token。文档给出的线上基址是 `http://apiin.im.baidu.com/api/v1`，与当前 SDK 的 HTTPS 公开域名不同，尚未确认安全可达的部署地址。不能直接替换公开接入地址或发送凭据探测。
-- 轻交互卡渲染：`POST /robot/card/bubble-workflow-card/render`，接收方支持群聊 `group` 和单聊 `user`。请求头使用 `Authorization: Bearer-<app_access_token>`；先以 App Key 和小写 MD5 后的 App Secret 调用 `POST /api/v1/auth/app_access_token`，读取 `data.app_access_token`，有效期 7200 秒。文档同时提到 `access_token` 参数，其放置位置需结合请求参数表确认，不推定为查询参数。完整 HTTPS 基址、渲染请求体及响应结构尚未提供。
+- 轻交互卡渲染：`POST /robot/card/bubble-workflow-card/render`，接收方支持群聊 `group` 和单聊 `user`。请求头为 `Authorization: Bearer-at_xxxxxx` 和 `Content-Type: application/json; charset=utf-8`。示例不携带额外的 access_token 查询参数，复用 SDK 的令牌管理即可。
+- 文档线上地址为 `http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`，preonline 地址为 `https://open-ruliu-qa.dev.weiyun.baidu.com/open-plat/api/devp/v1/robot/card/bubble-workflow-card/render`。当前代码使用文档线上地址，不自动切到测试环境；该 HTTP 内网地址与原 SDK 的 HTTPS 公开入口不同，需要部署机器能够访问。尚未进行真实账号联调。
+- 卡片身份由 Agent、`caller.caller_name`、`receiver.type`、`receiver.id` 和 `card_id` 共同决定。身份不变时替换原卡；`card_type` 固定 `general_form`，私聊 receiver.id 使用用户 UUAP。每次创建或修改产生新的 `card_instance_id`，同次网络重试应复用；该字段和 `caller.request_id` 都不提供幂等去重。同一卡片更新必须串行。
+- 成功同时要求 `errcode == 0`、`data.ok == true`、`data.recognized == true`、`data.updated == true`。`data.created` 区分新建与更新；长期未更新的卡片状态可能失效，不能假设后续请求总是 `created=false`。`data.card_info.card_id` 是逻辑 ID，revision 通常递增；其他平台定位字段不属于业务契约，不保存或传播。
+- 请求以 `question` 为外层正文，`card.components` 最多 8 项，`card.buttons` 最多 6 项。静态 `text` 组件支持 Markdown，不产生业务输入，不支持 placeholder_text；终端输出使用一个固定 component_id 的 text 组件及动态长度的代码围栏保留原始文本布局，buttons 显式为空。
 - 轻交互卡主动更新：机器人回调地址的响应只确认事件已接收，不直接改变卡片。业务处理完成后，调用方再次调用渲染接口并更新消息，原消息中的卡片内容被替换，不重复发送新卡。不能把返回新的回调响应体当作卡片更新请求；也不能直接套用另一套交互卡片的回调字段或发送接口作为轻交互卡渲染协议。
 - 图片格式不同：普通 IMAGE 消息使用小于 1 MiB 的原始图片 Base64；交互卡片 IMAGE 使用图片 URL。当前终端截图走普通图片消息，不能将现有 Base64 直接塞入交互卡片图片字段。
 - getSingleMsg 是读取原消息的接口，不是更新接口。返回 modify_token 或 card_id 也不能单独证明存在何种主动更新请求，不能据此猜测更新路径或参数。
@@ -42,9 +46,13 @@
 
 现有实现使用公开 SDK 的 `api.im.baidu.com` REST 与长连接入口，已核对 SDK 的 MD5 Secret 和 `Bearer-` 请求头行为与上述鉴权描述一致。SDK 长连接收消息与文档的 HTTP 回调收消息不是同一部署方式；没有证据表明卡片回调能直接进入现有长连接处理器。
 
-交互卡片发送、按钮回调处理以及主动更新均未实现。当前防刷屏策略仍为静止后发送纯文本，不具备原卡片刷新能力。接入回调前需要完整签名校验、解密与防重放约定，并提供平台可达的回调地址；当前所贴正文仅引用这些算法，未提供算法详情。轻交互卡主动替换原卡的能力已由上述正文确认；渲染接口的相对路径、POST 方法、鉴权头及单聊/群聊范围已确认。渲染与更新原消息的完整请求和响应示例、消息关联标识、卡片更新有效期、限流约定及可达 HTTPS 基址仍待确认；不能假定渲染操作本身就完成消息更新。现有 SDK 暴露 `getHTTPClient()` 和 `getTokenManager()`，可以复用其取令牌与 `Bearer-` 鉴权处理，不需要因缺少专用方法而放弃接入。暂保留现有公开 SDK 接入及 3.1 秒群发送间隔，不宣称已切换 OpenHub API。
+终端屏幕的轻交互卡发送及主动更新已实现。普通追加输出、终端选择列表和图片仍用既有发送方式；按钮回调未接入，显示终端输出不要求配置按钮回调。`caller_name` 固定为 `aiopsterm_terminal_output`，每轮交互生成随机 card_id，连续刷新复用它；新交互另起卡片，避免新内容只出现在聊天上方的旧卡。接收方仍来自已授权绑定的私聊 UUAP 或群 ID，禁止跨账户、租户、接收方、聊天类型或用户复用卡片。
 
-后续轻交互卡验收需要覆盖：回调确认本身不改变卡片；业务完成后调用渲染接口并更新原消息；连续输出替换同一卡片而不新增消息；更新失败不回退为重复发卡；解绑或目标终端变化后停止旧卡更新。接口正文齐备后还需核对鉴权、回调验签与防重放、消息关联标识及有效期边界。现有 `tests/im-gateway-infoflow-backend.test.ts` 仅验证普通发送、文本选择与图片等当前实现，上述主动更新用例尚未实现或运行。
+渲染请求共用适配器串行队列和原私聊 500 ms、群聊 3.1 s 发送间隔；从 SDK 取得 token 后，以 fetch 调用文档线上渲染地址。请求超时 15 秒，禁止跟随重定向，不自动重试，不在失败后降级为新增消息。响应检查成功字段及 caller、receiver、card_id 的对应关系，记录 created 和 revision；服务端因历史状态失效重建卡片时接受其结果，不再补发。SDK 的 HTTP 客户端拼接其自身基址，不能直接传入另一个完整地址，因此这里只复用 TokenManager。网络、响应或权限错误停止当前输出订阅，用 `/status` 或重新绑定恢复。
+
+适配器在内存中维护最多 256 张卡片，每张保留最近 64 次 card_instance_id、请求状态及 created/revision；不保存终端正文、token 或平台内部定位字段。停止清理记录，重启不恢复旧卡；已被缓存淘汰的旧 ID 拒绝更新，不静默换卡。排队中的过时屏幕在发送前取消；已经到达平台的请求不能保证撤回。
+
+`tests/im-gateway-infoflow-screen-backend.test.ts` 覆盖单聊/群聊、稳定卡片身份与不同请求实例、静态 Markdown 输出、串行更新、成功字段校验、服务端重建、网络/HTTP/JSON/token 失败不重试、取消和超时。`tests/im-gateway-output-backend.test.ts` 覆盖连续重绘合并、交互后新卡及停止/权限撤销/输出代次变化的发送失效检查。原 `tests/im-gateway-infoflow-backend.test.ts` 保留普通发送、文本选择和图片回归。按钮交互及回调验签、防重放仍未实现；真实平台的可达性、权限及渲染效果需另行联调，单元测试不代表在线验收通过。
 
 ## 身份、命令和并发边界
 

@@ -131,7 +131,7 @@ export class GatewayOutputRelay {
       if (!text.trim() || this.stopped || !await this.options.valid()) return
       if (this.paused || revision !== this.revision) { this.dirty = true; return }
       if (screenOutput) {
-        const messageId = await (this.sending = this.options.sendScreen!(this.options.message, text, this.screenMessageId))
+        const messageId = await (this.sending = this.options.sendScreen!(this.options.message, text, this.screenMessageId, async () => !this.stopped && !this.paused && revision === this.revision && await this.options.valid()))
         if (revision === this.revision) { this.screenMessageId = messageId; this.lastScreenAt = Date.now() }
       } else {
         await (this.sending = this.options.send(this.options.message, text))

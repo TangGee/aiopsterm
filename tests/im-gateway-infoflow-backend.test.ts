@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventCallback } from '@core-workspace/infoflow-sdk-nodejs'
 import type { GatewayAdapter, GatewayMessage } from '../src/main/backend/imGateway/gatewayTypes'
 
-const sdk = vi.hoisted(() => ({ handlers: new Map<string, EventCallback>(), connect: vi.fn(), disconnect: vi.fn(), user: vi.fn(), group: vi.fn(), clientOptions: {} as any, wsOptions: {} as any }))
+const sdk = vi.hoisted(() => ({ handlers: new Map<string, EventCallback>(), connect: vi.fn(), disconnect: vi.fn(), user: vi.fn(), group: vi.fn(), token: vi.fn(), clientOptions: {} as any, wsOptions: {} as any }))
 vi.mock('@core-workspace/infoflow-sdk-nodejs', async () => {
   const { EventEmitter } = await import('node:events')
   return ({
   Logger: class {},
-  Client: class { im = { message: { sendToUser: sdk.user, sendToGroup: sdk.group } }; constructor(options: any) { sdk.clientOptions = options } },
+  Client: class { im = { message: { sendToUser: sdk.user, sendToGroup: sdk.group } }; constructor(options: any) { sdk.clientOptions = options }; getTokenManager() { return { getAccessToken: sdk.token } } },
   WSClient: class {
     eventDispatcher = new EventEmitter()
     getState() { return 'connected' }
@@ -22,7 +22,7 @@ const event = (raw: any, chatType: 'private' | 'group' = 'private', msgType = 't
 const direct = () => ({ MsgId: '10', FromUserId: 'user-id', FromUserName: 'alice', Content: 'pwd', CreateTime: String(Date.now() / 1000) })
 const group = () => ({ agentid: 99, groupid: 44, eventtype: 'MESSAGE_RECEIVE', message: { header: { fromuserid: 'user-id', messageid: '9223372036854775810', servertime: Date.now() }, body: [{ type: 'AT', robotid: 99 }, { type: 'TEXT', content: '/sessions' }] } })
 let adapter: GatewayAdapter
-beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); sdk.handlers.clear(); sdk.connect.mockResolvedValue(undefined) })
+beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); sdk.handlers.clear(); sdk.connect.mockResolvedValue(undefined); sdk.token.mockResolvedValue('at_test') })
 afterEach(() => { adapter?.stop(); vi.useRealTimers() })
 const fixture = async () => {
   const connection = vi.fn(); const receive = vi.fn(async (_message: GatewayMessage) => {})
@@ -30,6 +30,26 @@ const fixture = async () => {
   return { connection, receive }
 }
 describe('Infoflow gateway', () => {
+  it('connects screen refresh to the renderer using the SDK access token', async () => {
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(init!.body as string)
+      return new Response(JSON.stringify({ errcode: 0, data: {
+        ok: true, recognized: true, updated: true, created: true,
+        caller: body.caller, receiver: body.receiver, card_info: { card_id: body.card_id, revision: 1 }
+      } }))
+    })
+    try {
+      await fixture()
+      const message = normalizeInfoflowMessage(event(direct()), '99')!
+      const id = await adapter.sendScreen!(message, 'screen')
+      expect(id).toMatch(/^aiopsterm-screen-/)
+      expect(sdk.token).toHaveBeenCalledOnce()
+      expect(fetcher).toHaveBeenCalledWith('http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render', expect.objectContaining({ headers: { Authorization: 'Bearer-at_test', 'Content-Type': 'application/json; charset=utf-8' } }))
+      expect(sdk.user).not.toHaveBeenCalled()
+      expect(sdk.group).not.toHaveBeenCalled()
+    } finally { fetcher.mockRestore() }
+  })
+
   it('deduplicates documented private payloads without MsgId deterministically', () => {
     const raw = { ...direct(), MsgId: undefined }
     const first = normalizeInfoflowMessage(event(raw), '99')!
@@ -88,6 +108,8 @@ describe('Infoflow gateway', () => {
   })
   it('uses App Key for SDK authentication and Agent ID for message delivery, with quiet logs', async () => {
     const f = await fixture(); await adapter.start(f.receive)
+    expect(adapter.sendScreen).toBeTypeOf('function')
+    expect(adapter.screenQuietMs).toBeUndefined()
     expect(sdk.clientOptions).toMatchObject({ appId: 'app-key', appSecret: 'secret', agentId: '99', timeout: 15000 })
     expect(sdk.wsOptions).toMatchObject({ appId: 'app-key', wsGateway: 'infoflow-open-gateway.baidu.com' })
     const log = vi.spyOn(console, 'log')
