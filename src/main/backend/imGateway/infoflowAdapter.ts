@@ -1,3 +1,4 @@
+import { infoflowApiOrigin } from '@shared/imGatewayInfoflow'
 import { Client, Logger, type EventCallback } from '@core-workspace/infoflow-sdk-nodejs'
 import { createHash } from 'node:crypto'
 import { createInfoflowSocket } from './infoflowSocket'
@@ -57,8 +58,9 @@ class QuietLogger extends Logger {
 export const createInfoflowAdapter: GatewayAdapterFactory = context => {
   const queue = new AdapterQueue(500)
   const logger = new QuietLogger()
-  const client = new Client({ appId: context.appKey || '', appSecret: context.secret, agentId: context.accountId, timeout: 15000, logger })
-  const ws = createInfoflowSocket({ appId: context.appKey || '', appSecret: context.secret, logger, endpointTimeout: 15000, wsGateway: 'infoflow-open-gateway.baidu.com' }, queue.abort.signal)
+  const apiOrigin = infoflowApiOrigin(context.apiDomain)
+  const client = new Client({ appId: context.appKey || '', appSecret: context.secret, agentId: context.accountId, baseUrl: `${apiOrigin}/api/v1`, timeout: 15000, logger })
+  const ws = createInfoflowSocket({ appId: context.appKey || '', appSecret: context.secret, logger, baseUrl: apiOrigin, endpointTimeout: 15000, wsGateway: 'infoflow-open-gateway.baidu.com' }, queue.abort.signal)
   let reconnect: ReturnType<typeof setInterval> | undefined
   const send = async (message: GatewayMessage, text: string) => {
     for (const chunk of textChunks(text, 1800)) await queue.run(async () => {
@@ -69,7 +71,7 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
     }, message.conversationType === 'group' ? 3100 : 500)
   }
   const adapter: GatewayAdapter = {
-    sendScreen: createInfoflowScreenSender({ queue, accountId: context.accountId, token: () => client.getTokenManager().getAccessToken() }),
+    sendScreen: createInfoflowScreenSender({ queue, accountId: context.accountId, apiDomain: context.apiDomain, token: () => client.getTokenManager().getAccessToken() }),
     async start(receive) {
       context.connection('connecting')
       ws.on('connected', () => { if (queue.stopped) ws.disconnect(); else context.connection('connected') })

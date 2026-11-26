@@ -24,12 +24,18 @@ const group = () => ({ agentid: 99, groupid: 44, eventtype: 'MESSAGE_RECEIVE', m
 let adapter: GatewayAdapter
 beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); sdk.handlers.clear(); sdk.connect.mockResolvedValue(undefined); sdk.token.mockResolvedValue('at_test') })
 afterEach(() => { adapter?.stop(); vi.useRealTimers() })
-const fixture = async () => {
+const fixture = async (apiDomain?: string) => {
   const connection = vi.fn(); const receive = vi.fn(async (_message: GatewayMessage) => {})
-  adapter = await createInfoflowAdapter({ accountId: '99', appKey: 'app-key', secret: 'secret', connection })
+  adapter = await createInfoflowAdapter({ accountId: '99', appKey: 'app-key', apiDomain, secret: 'secret', connection })
   return { connection, receive }
 }
 describe('Infoflow gateway', () => {
+  it.each([['api.im.baidu.com', 'https://api.im.baidu.com'], ['apiin.im.baidu.com', 'http://apiin.im.baidu.com'], ['custom.example.com', 'https://custom.example.com']])('uses configured domain %s for REST and socket discovery', async (domain, origin) => {
+    await fixture(domain)
+    expect(sdk.clientOptions.baseUrl).toBe(origin + '/api/v1')
+    expect(sdk.wsOptions.baseUrl).toBe(origin)
+  })
+
   it('connects screen refresh to the renderer using the SDK access token', async () => {
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const body = JSON.parse(init!.body as string)
@@ -44,7 +50,7 @@ describe('Infoflow gateway', () => {
       const id = await adapter.sendScreen!(message, 'screen')
       expect(id).toMatch(/^aiopsterm-screen-/)
       expect(sdk.token).toHaveBeenCalledOnce()
-      expect(fetcher).toHaveBeenCalledWith('http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render', expect.objectContaining({ headers: { Authorization: 'Bearer-at_test', 'Content-Type': 'application/json; charset=utf-8' } }))
+      expect(fetcher).toHaveBeenCalledWith('https://api.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render', expect.objectContaining({ headers: { Authorization: 'Bearer-at_test', 'Content-Type': 'application/json; charset=utf-8' } }))
       expect(sdk.user).not.toHaveBeenCalled()
       expect(sdk.group).not.toHaveBeenCalled()
     } finally { fetcher.mockRestore() }

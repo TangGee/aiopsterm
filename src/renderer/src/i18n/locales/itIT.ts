@@ -1,5 +1,8 @@
 import { completeLocaleMessages } from './complete'
 export const itIT = completeLocaleMessages({
+  'imGateway.apiDomain': "Dominio API",
+  'imGateway.apiDomainHelp': "Inserisci un dominio senza protocollo o percorso. Se vuoto, usa api.im.baidu.com per autenticazione, messaggi e aggiornamenti delle schede.",
+  'imGateway.apiDomainError': "Inserisci un dominio valido senza protocollo, percorso o porta.",
   'imGateway.provider': "Piattaforma",
   'imGateway.feishu': "Feishu",
   'imGateway.infoflow': "Baidu Infoflow",
@@ -19,7 +22,7 @@ export const itIT = completeLocaleMessages({
   'imGateway.groupHelp': "Nei gruppi occorre menzionare esplicitamente questo bot e autorizzare sia utente sia gruppo. L’output è visibile ai membri.",
   'imGateway.keychainError': "Crittografia di sistema non disponibile. Abilita il portachiavi; le credenziali non saranno salvate in chiaro.",
   'imGateway.telegramSetup': "Crea un bot con BotFather. Bot ID è il numero prima dei due punti nel token; inserisci il token completo in Bot Token. Autorizza ID numerici e rimuovi eventuali webhook. Nei gruppi usa /sessions@bot_username oppure @bot_username seguito dal testo. Gli argomenti non sono supportati. Dettagli nella guida.",
-  'imGateway.infoflowSetup': "Inserisci Agent ID, App Key e App Secret e abilita i callback persistenti nella console. Autorizza FromUserId/fromuserid e groupid. Invia il comando /select restituito da /sessions, menzionando il bot nei gruppi. Lo schermo viene inviato dopo quattro secondi senza ridisegno. Immagini inferiori a 1 MB.",
+  'imGateway.infoflowSetup': "Inserisci Agent ID, App Key e App Secret e abilita i callback persistenti nella console. Autorizza FromUserId/fromuserid e groupid. Invia il comando /select restituito da /sessions, menzionando il bot nei gruppi. Il ridisegno del terminale aggiorna la stessa scheda. Immagini inferiori a 1 MB.",
   'imGateway.allTerminals': "Modalità all: consenti tutti i terminali locali e gli host SSH salvati, inclusi quelli aggiunti in futuro",
   'imGateway.title': "Gateway IM",
   'imGateway.connection': "Connessione",

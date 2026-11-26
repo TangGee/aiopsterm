@@ -34,7 +34,7 @@
 - 群消息 `clientmsgid` 用于去重，必须唯一；`clienttime` 的参数表标为必填，但正文允许缺省由服务端填当前毫秒时间，不能传 0。当前 SDK 使用 `Date.now()` 生成 clientmsgid、未发送 clienttime；适配器串行限速，不做发送重试。后续若加入重试，应复用同次操作的标识，不能生成新标识重复发送。
 - 交互卡片发送：`POST /robot/group/sendInteractionMsg`，请求头包含 `X-OP-CORP-ID`、`X-OP-AGENT-ID` 和上述 Authorization；返回 receivers 中包含 msg_id、card_id、modify_token。文档给出的线上基址是 `http://apiin.im.baidu.com/api/v1`，与当前 SDK 的 HTTPS 公开域名不同，尚未确认安全可达的部署地址。不能直接替换公开接入地址或发送凭据探测。
 - 轻交互卡渲染：`POST /robot/card/bubble-workflow-card/render`，接收方支持群聊 `group` 和单聊 `user`。请求头为 `Authorization: Bearer-at_xxxxxx` 和 `Content-Type: application/json; charset=utf-8`。示例不携带额外的 access_token 查询参数，复用 SDK 的令牌管理即可。
-- 文档线上地址为 `http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`，preonline 地址为 `https://open-ruliu-qa.dev.weiyun.baidu.com/open-plat/api/devp/v1/robot/card/bubble-workflow-card/render`。当前代码使用文档线上地址，不自动切到测试环境；该 HTTP 内网地址与原 SDK 的 HTTPS 公开入口不同，需要部署机器能够访问。尚未进行真实账号联调。
+- 文档线上地址为 `http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`，preonline 地址为 `https://open-ruliu-qa.dev.weiyun.baidu.com/open-plat/api/devp/v1/robot/card/bubble-workflow-card/render`。设置中的 API 域名默认 `api.im.baidu.com`，卡片请求使用 `https://api.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`；内部部署可填写 `apiin.im.baidu.com`，按上述文档使用 HTTP。其他自定义域名使用 HTTPS，不自动切到 preonline 环境，固定 `/api/v1` 前缀不适用于该 preonline 地址。公开入口的实际卡片权限和兼容性尚需真实账号联调。
 - 卡片身份由 Agent、`caller.caller_name`、`receiver.type`、`receiver.id` 和 `card_id` 共同决定。身份不变时替换原卡；`card_type` 固定 `general_form`，私聊 receiver.id 使用用户 UUAP。每次创建或修改产生新的 `card_instance_id`，同次网络重试应复用；该字段和 `caller.request_id` 都不提供幂等去重。同一卡片更新必须串行。
 - 成功同时要求 `errcode == 0`、`data.ok == true`、`data.recognized == true`、`data.updated == true`。`data.created` 区分新建与更新；长期未更新的卡片状态可能失效，不能假设后续请求总是 `created=false`。`data.card_info.card_id` 是逻辑 ID，revision 通常递增；其他平台定位字段不属于业务契约，不保存或传播。
 - 请求以 `question` 为外层正文，`card.components` 最多 8 项，`card.buttons` 最多 6 项。静态 `text` 组件支持 Markdown，不产生业务输入，不支持 placeholder_text；终端输出使用一个固定 component_id 的 text 组件及动态长度的代码围栏保留原始文本布局，buttons 显式为空。
@@ -48,7 +48,7 @@
 
 终端屏幕的轻交互卡发送及主动更新已实现。普通追加输出、终端选择列表和图片仍用既有发送方式；按钮回调未接入，显示终端输出不要求配置按钮回调。`caller_name` 固定为 `aiopsterm_terminal_output`，每轮交互生成随机 card_id，连续刷新复用它；新交互另起卡片，避免新内容只出现在聊天上方的旧卡。接收方仍来自已授权绑定的私聊 UUAP 或群 ID，禁止跨账户、租户、接收方、聊天类型或用户复用卡片。
 
-渲染请求共用适配器串行队列和原私聊 500 ms、群聊 3.1 s 发送间隔；从 SDK 取得 token 后，以 fetch 调用文档线上渲染地址。请求超时 15 秒，禁止跟随重定向，不自动重试，不在失败后降级为新增消息。响应检查成功字段及 caller、receiver、card_id 的对应关系，记录 created 和 revision；服务端因历史状态失效重建卡片时接受其结果，不再补发。SDK 的 HTTP 客户端拼接其自身基址，不能直接传入另一个完整地址，因此这里只复用 TokenManager。网络、响应或权限错误停止当前输出订阅，用 `/status` 或重新绑定恢复。
+渲染请求共用适配器串行队列和原私聊 500 ms、群聊 3.1 s 发送间隔；从 SDK 取得 token 后，以 fetch 调用配置域名对应的渲染地址。请求超时 15 秒，禁止跟随重定向，不自动重试，不在失败后降级为新增消息。响应检查成功字段及 caller、receiver、card_id 的对应关系，记录 created 和 revision；服务端因历史状态失效重建卡片时接受其结果，不再补发。SDK 的 HTTP 客户端拼接其自身基址，不能直接传入另一个完整地址，因此这里只复用 TokenManager。网络、响应或权限错误停止当前输出订阅，用 `/status` 或重新绑定恢复。
 
 适配器在内存中维护最多 256 张卡片，每张保留最近 64 次 card_instance_id、请求状态及 created/revision；不保存终端正文、token 或平台内部定位字段。停止清理记录，重启不恢复旧卡；已被缓存淘汰的旧 ID 拒绝更新，不静默换卡。排队中的过时屏幕在发送前取消；已经到达平台的请求不能保证撤回。
 
@@ -81,6 +81,8 @@
 输出轮询发现绑定的精确会话断开、消失或替换时，停止订阅并向原聊天发送一次通用断开通知。通知前重新检查用户、群聊、原终端资产权限和绑定对象身份；解绑、停用、权限撤销及旧订阅迟到不触发通知。读屏失败也重新检查断开状态。消息到达时无绑定与绑定失效分别回复；写入失败走错误回执，不自动重试输入，不宣称先前输入未执行。通知失败记录 `reply_failed`，不能因此重启订阅。
 
 ## 凭据、状态与日志
+
+如流配置包含 `apiDomain`，缺省或留空归一化为 `api.im.baidu.com`，移除首尾空白并转为小写。只接受主机名，不接受协议、端口、路径、用户信息或查询参数。SDK REST/取令牌、长连接端点发现和卡片渲染统一使用此域名；WebSocket 网关仍由现有连接配置及服务端分配，不把 HTTP 域名直接当作 WebSocket 网关。保存域名变更会重启网关连接，同一 Agent/App Key 保留已保存凭据；终端不重启。旧配置加载时自动采用默认值，其他平台不保存此字段。
 
 配置单独存储在 userData 下的 `im-gateway.json`；Secret 仅经 Electron safeStorage 加密后写入。Linux basic_text 和不可用的系统加密均拒绝保存新凭据。账号、provider 或如流 App Key 改变不能复用旧 Secret。旧飞书配置无需迁移；一次只保存一个活动渠道配置，切换不保留多账号档案。详细接入步骤见 [平台指南](../usage/im-platforms.md)。
 

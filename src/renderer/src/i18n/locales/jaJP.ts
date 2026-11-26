@@ -1,5 +1,8 @@
 import { completeLocaleMessages } from './complete'
 export const jaJP = completeLocaleMessages({
+  'imGateway.apiDomain': "API ドメイン",
+  'imGateway.apiDomainHelp': "プロトコルやパスを含めずドメインを入力します。空欄は api.im.baidu.com を認証、メッセージ、カード更新に使用します。",
+  'imGateway.apiDomainError': "プロトコル、パス、ポートを含めず有効なドメインを入力してください。",
   'imGateway.provider': "接続先",
   'imGateway.feishu': "Feishu",
   'imGateway.infoflow': "Baidu Infoflow",
@@ -19,7 +22,7 @@ export const jaJP = completeLocaleMessages({
   'imGateway.groupHelp': "グループではこのボットへの明示的なメンションと、ユーザー・グループ両方の許可が必要です。出力はグループ全員に見えます。",
   'imGateway.keychainError': "システムの認証情報暗号化が利用できません。キーリングを有効にしてください。平文では保存しません。",
   'imGateway.telegramSetup': "BotFather でボットを作成し、トークンのコロン前の数字を Bot ID、全体を Bot Token に入力します。ユーザーとグループの数値IDを許可し、既存の webhook を解除してください。グループでは /sessions@bot_username または @bot_username と本文を送信します。トピックには未対応です。詳細はヘルプをご覧ください。",
-  'imGateway.infoflowSetup': "Agent ID、App Key、App Secret を入力し、管理画面で長接続コールバックを有効にします。FromUserId/fromuserid と groupid を許可します。/sessions の /select コマンドを送って選択してください。グループではボットをメンションします。再描画停止から4秒後に画面を送信します。画像は1 MB未満です。",
+  'imGateway.infoflowSetup': "Agent ID、App Key、App Secret を入力し、管理画面で長接続コールバックを有効にします。FromUserId/fromuserid と groupid を許可します。/sessions の /select コマンドを送って選択してください。グループではボットをメンションします。端末の再描画は同じカードを更新します。画像は1 MB未満です。",
   'imGateway.allTerminals': "all モード: すべてのローカル端末と保存済み SSH ホストを許可（今後追加するホストを含む）",
   'imGateway.title': "IM ゲートウェイ",
   'imGateway.connection': "接続",

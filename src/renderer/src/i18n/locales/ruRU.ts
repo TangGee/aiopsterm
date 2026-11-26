@@ -1,5 +1,8 @@
 import { completeLocaleMessages } from './complete'
 export const ruRU = completeLocaleMessages({
+  'imGateway.apiDomain': "Домен API",
+  'imGateway.apiDomainHelp': "Укажите домен без протокола и пути. По умолчанию api.im.baidu.com используется для авторизации, сообщений и обновления карточек.",
+  'imGateway.apiDomainError': "Введите допустимый домен без протокола, пути и порта.",
   'imGateway.provider': "Платформа",
   'imGateway.feishu': "Feishu",
   'imGateway.infoflow': "Baidu Infoflow",
@@ -19,7 +22,7 @@ export const ruRU = completeLocaleMessages({
   'imGateway.groupHelp': "В группах нужно явно упомянуть этого бота и разрешить пользователя и группу. Вывод виден всем участникам.",
   'imGateway.keychainError': "Системное шифрование недоступно. Включите хранилище ключей; ключи не сохраняются открытым текстом.",
   'imGateway.telegramSetup': "Создайте бота через BotFather. Bot ID — цифры до двоеточия в токене; полный токен введите в Bot Token. Разрешите числовые ID и удалите существующий webhook. В группах используйте /sessions@bot_username или @bot_username перед текстом. Темы пока не поддерживаются. Подробности в справке.",
-  'imGateway.infoflowSetup': "Введите Agent ID, App Key и App Secret, включите постоянное соединение для событий в консоли. Разрешите FromUserId/fromuserid и groupid. Отправьте команду /select из ответа /sessions, упоминая бота в группах. Экран отправляется через четыре секунды после окончания перерисовки. Изображения должны быть меньше 1 МБ.",
+  'imGateway.infoflowSetup': "Введите Agent ID, App Key и App Secret, включите постоянное соединение для событий в консоли. Разрешите FromUserId/fromuserid и groupid. Отправьте команду /select из ответа /sessions, упоминая бота в группах. Перерисовка терминала обновляет ту же карточку. Изображения должны быть меньше 1 МБ.",
   'imGateway.allTerminals': "Режим all: разрешить все локальные терминалы и сохранённые SSH-хосты, включая добавленные позже",
   'imGateway.title': "IM-шлюз",
   'imGateway.connection': "Подключение",

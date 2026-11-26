@@ -1,8 +1,11 @@
 import type { LocaleMessages } from '../messages'
 
 export const enUS: LocaleMessages = {
+  'imGateway.apiDomain': "API domain",
+  'imGateway.apiDomainHelp': "Enter a hostname without a scheme or path. Blank uses api.im.baidu.com for authentication, messages and card updates.",
+  'imGateway.apiDomainError': "Enter a valid hostname without a scheme, path or port.",
   'imGateway.telegramSetup': "Create a bot with BotFather. Bot ID is the numeric prefix before the colon in its token; enter the full token in the password field. Allowlist numeric user IDs and group chat IDs (usually negative). Use only one polling instance and remove any existing webhook. In groups use /sessions@bot_username or @bot_username followed by a space and text. Topic messages are not supported yet. Screenshots are PNG files; redraws edit one message. See page help for details.",
-  'imGateway.infoflowSetup': "Create an Infoflow bot, enter Agent ID, App Key and App Secret, enable the message receiver and select persistent-connection callbacks. Allowlist FromUserId/fromuserid and groupid. /sessions returns /select commands; copy the desired command to select a terminal, mentioning the bot in groups. TUI snapshots are sent after 4 seconds without redraws. Images must be smaller than 1 MB. See page help for full instructions.",
+  'imGateway.infoflowSetup': "Create an Infoflow bot, enter Agent ID, App Key and App Secret, enable the message receiver and select persistent-connection callbacks. Allowlist FromUserId/fromuserid and groupid. /sessions returns /select commands; copy the desired command to select a terminal, mentioning the bot in groups. TUI redraws update the same card. Images must be smaller than 1 MB. See page help for full instructions.",
   'imGateway.groupIdHint': "Platform group ID",
   'imGateway.userIdHint': "Platform user ID",
   'imGateway.channelSwitch': "One active platform at a time. Switching clears unsaved identities and credentials; saving stops the previous channel. Enter the new platform user and group IDs.",

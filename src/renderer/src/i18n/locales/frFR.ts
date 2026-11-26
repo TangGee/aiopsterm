@@ -1,5 +1,8 @@
 import { completeLocaleMessages } from './complete'
 export const frFR = completeLocaleMessages({
+  'imGateway.apiDomain': "Domaine API",
+  'imGateway.apiDomainHelp': "Saisissez un domaine sans protocole ni chemin. Vide utilise api.im.baidu.com pour l’authentification, les messages et les cartes.",
+  'imGateway.apiDomainError': "Saisissez un domaine valide sans protocole, chemin ni port.",
   'imGateway.provider': "Plateforme",
   'imGateway.feishu': "Feishu",
   'imGateway.infoflow': "Baidu Infoflow",
@@ -19,7 +22,7 @@ export const frFR = completeLocaleMessages({
   'imGateway.groupHelp': "Dans les groupes, mentionnez explicitement ce bot et autorisez utilisateur et groupe. Les sorties sont visibles par tous les membres.",
   'imGateway.keychainError': "Chiffrement système indisponible. Activez le trousseau ; les secrets ne seront pas enregistrés en clair.",
   'imGateway.telegramSetup': "Créez un bot avec BotFather. Bot ID correspond aux chiffres avant les deux-points du jeton ; saisissez le jeton complet dans Bot Token. Autorisez les ID numériques et supprimez tout webhook existant. En groupe : /sessions@bot_username ou @bot_username suivi du texte. Les sujets ne sont pas pris en charge. Consultez l’aide.",
-  'imGateway.infoflowSetup': "Saisissez Agent ID, App Key et App Secret, puis activez les rappels persistants dans la console. Autorisez FromUserId/fromuserid et groupid. Envoyez la commande /select fournie par /sessions, en mentionnant le bot dans les groupes. L’écran est envoyé après quatre secondes sans rafraîchissement. Images inférieures à 1 Mo.",
+  'imGateway.infoflowSetup': "Saisissez Agent ID, App Key et App Secret, puis activez les rappels persistants dans la console. Autorisez FromUserId/fromuserid et groupid. Envoyez la commande /select fournie par /sessions, en mentionnant le bot dans les groupes. Le rafraîchissement du terminal met à jour la même carte. Images inférieures à 1 Mo.",
   'imGateway.allTerminals': "Mode all : autoriser tous les terminaux locaux et hôtes SSH enregistrés, y compris les futurs ajouts",
   'imGateway.title': "Passerelle IM",
   'imGateway.connection': "Connexion",

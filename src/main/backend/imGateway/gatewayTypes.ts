@@ -58,6 +58,7 @@ export type GatewayAdapter = {
 export type GatewayAdapterFactory = (context: {
   accountId: string
   appKey?: string
+  apiDomain?: string
   secret: string
   connection: (state: ImGatewayConnectionState, error?: string) => void
 }) => GatewayAdapter | Promise<GatewayAdapter>

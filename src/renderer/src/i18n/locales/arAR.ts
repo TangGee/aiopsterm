@@ -1,5 +1,8 @@
 import { completeLocaleMessages } from './complete'
 export const arAR = completeLocaleMessages({
+  'imGateway.apiDomain': "نطاق API",
+  'imGateway.apiDomainHelp': "أدخل النطاق دون بروتوكول أو مسار. عند تركه فارغاً يستخدم api.im.baidu.com للمصادقة والرسائل وتحديث البطاقات.",
+  'imGateway.apiDomainError': "أدخل نطاقاً صالحاً دون بروتوكول أو مسار أو منفذ.",
   'imGateway.provider': "المنصة",
   'imGateway.feishu': "Feishu",
   'imGateway.infoflow': "Baidu Infoflow",
@@ -19,7 +22,7 @@ export const arAR = completeLocaleMessages({
   'imGateway.groupHelp': "تتطلب المجموعات الإشارة الصريحة إلى هذا البوت والتصريح للمستخدم والمجموعة. تظهر المخرجات لأعضاء المجموعة.",
   'imGateway.keychainError': "تشفير النظام غير متاح. فعّل مخزن المفاتيح؛ لن تحفظ بيانات الاعتماد كنص صريح.",
   'imGateway.telegramSetup': "أنشئ بوتاً عبر BotFather. Bot ID هو الرقم قبل النقطتين في الرمز؛ أدخل الرمز كاملاً في Bot Token. صرّح لمعرفات المستخدمين والمجموعات الرقمية وأزل أي webhook سابق. في المجموعات استخدم /sessions@bot_username أو @bot_username قبل النص. المواضيع غير مدعومة حالياً. راجع المساعدة.",
-  'imGateway.infoflowSetup': "أدخل Agent ID وApp Key وApp Secret وفعّل استقبال الأحداث بالاتصال المستمر في لوحة الإدارة. صرّح لـ FromUserId/fromuserid وgroupid. أرسل أمر /select الذي يعيده /sessions، مع الإشارة إلى البوت في المجموعات. ترسل الشاشة بعد أربع ثوان دون إعادة رسم. يجب أن تكون الصور أصغر من 1 MB.",
+  'imGateway.infoflowSetup': "أدخل Agent ID وApp Key وApp Secret وفعّل استقبال الأحداث بالاتصال المستمر في لوحة الإدارة. صرّح لـ FromUserId/fromuserid وgroupid. أرسل أمر /select الذي يعيده /sessions، مع الإشارة إلى البوت في المجموعات. تحديث شاشة الطرفية يحدّث البطاقة نفسها. يجب أن تكون الصور أصغر من 1 MB.",
   'imGateway.allTerminals': "وضع all: السماح بكل الطرفيات المحلية ومضيفي SSH المحفوظين، بما في ذلك المضافون لاحقًا",
   'imGateway.title': "بوابة IM",
   'imGateway.connection': "الاتصال",

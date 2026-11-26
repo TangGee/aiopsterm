@@ -1,3 +1,4 @@
+import { normalizeInfoflowApiDomain } from '@shared/imGatewayInfoflow'
 import { defaultImGatewayConfig, type ImGatewayConfig, type ImGatewaySaveInput, type ImGatewayStatus } from '@shared/contracts/imGateway'
 import { GatewayCore } from './gatewayCore'
 import { GatewayStateStore } from './gatewayState'
@@ -14,7 +15,7 @@ export const normalizeGatewayConfig = (input: ImGatewayConfig): ImGatewayConfig 
     if (input.appKey !== undefined && typeof input.appKey !== 'string') throw new Error('IM_GATEWAY_APP_ID_INVALID')
     const appKey = input.appKey?.trim() || ''
     if (appKey.length > 200 || /[\s\x00-\x1f]/.test(appKey) || config.accountId && (!/^\d+$/.test(config.accountId) || !Number.isSafeInteger(Number(config.accountId)))) throw new Error('IM_GATEWAY_APP_ID_INVALID')
-    Object.assign(config, { appKey })
+    Object.assign(config, { appKey, apiDomain: normalizeInfoflowApiDomain(input.apiDomain) })
     if (config.enabled && !appKey) throw new Error('IM_GATEWAY_APP_KEY_REQUIRED')
   }
   for (const field of ['allowedUserIds', 'allowedGroupIds', 'allowedAssetIds'] as const) {
@@ -72,7 +73,7 @@ export class GatewayManager {
     const factory = this.options.adapters.get(this.config.provider)
     if (!factory) throw new Error('IM_GATEWAY_ADAPTER_UNAVAILABLE')
     const revision = ++this.revision
-    const adapter = await factory({ accountId: this.config.accountId, appKey: this.config.appKey, secret, connection: (state, error = '') => {
+    const adapter = await factory({ accountId: this.config.accountId, appKey: this.config.appKey, apiDomain: this.config.apiDomain, secret, connection: (state, error = '') => {
       if (revision === this.revision && !this.closed) { this.connection = state; this.error = error }
     } })
     if (revision !== this.revision || this.closed) { adapter.stop(); return }

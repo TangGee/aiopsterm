@@ -15,6 +15,8 @@
       <label><input v-model="draft.enabled" type="checkbox" data-testid="gateway-enabled">{{ t('imGateway.enabled') }}</label>
       <label>{{ draft.provider === 'telegram' ? 'Bot ID' : draft.provider === 'infoflow' ? 'Agent ID' : 'App ID' }}<input v-model="draft.accountId" autocomplete="off" :placeholder="draft.provider === 'feishu' ? 'cli_...' : '123456789'" data-testid="gateway-app-id"></label>
       <label v-if="draft.provider === 'infoflow'">App Key<input v-model="draft.appKey" autocomplete="off" data-testid="gateway-app-key"></label>
+      <label v-if="draft.provider === 'infoflow'">{{ t('imGateway.apiDomain') }}<input v-model="draft.apiDomain" autocomplete="off" :placeholder="defaultInfoflowApiDomain" data-testid="gateway-api-domain"></label>
+      <p v-if="draft.provider === 'infoflow'">{{ t('imGateway.apiDomainHelp') }}</p>
       <label>{{ draft.provider === 'telegram' ? 'Bot Token' : 'App Secret' }}<input v-model="secret" type="password" autocomplete="new-password" :placeholder="sameAccount && status?.hasAppSecret ? t('imGateway.secretSaved') : t('imGateway.secretPlaceholder')" data-testid="gateway-secret"></label>
       <label><input v-model="clearSecret" type="checkbox" data-testid="gateway-clear-secret">{{ t('imGateway.clearSecret') }}</label>
       <label>{{ t('imGateway.users') }}<textarea v-model="users" rows="3" :placeholder="draft.provider === 'feishu' ? 'ou_...' : t('imGateway.userIdHint')" data-testid="gateway-users"></textarea></label>
@@ -65,6 +67,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { CircleHelp } from 'lucide-vue-next'
 import { useI18n } from '@/i18n'
 import { imGatewayClient } from '@/services/imGateway/imGatewayClient'
+import { defaultInfoflowApiDomain } from '@shared/imGatewayInfoflow'
 import { defaultImGatewayConfig, type ImGatewayStatus } from '@shared/contracts/imGateway'
 import type { ControlTerminalSummary } from '@shared/contracts/control'
 const { t } = useI18n()
@@ -78,10 +81,13 @@ let disposed = false; let polling = false; let timer: ReturnType<typeof setInter
 const sameAccount = computed(() => draft.value.provider === status.value?.config.provider && draft.value.accountId === status.value?.config.accountId && draft.value.appKey === status.value?.config.appKey)
 const changeProvider = () => {
   draft.value.enabled = false; draft.value.accountId = ''; delete draft.value.appKey
+  if (draft.value.provider === 'infoflow') draft.value.apiDomain = defaultInfoflowApiDomain
+  else delete draft.value.apiDomain
   users.value = ''; groups.value = ''; secret.value = ''; clearSecret.value = false; notice.value = ''
 }
 const connectionLabel = computed(() => t(`imGateway.state.${status.value?.connection || 'disabled'}`))
 const errorText = (code = '') => {
+  if (code === 'IM_GATEWAY_INFOFLOW_API_DOMAIN_INVALID') return t('imGateway.apiDomainError')
   if (code === 'IM_GATEWAY_KEYCHAIN_UNAVAILABLE') return t('imGateway.keychainError')
   if (code === 'IM_GATEWAY_AUTHORIZATION_REQUIRED') return t('imGateway.authorizationError')
   if (code === 'IM_GATEWAY_SECRET_REQUIRED') return t('imGateway.secretError')
@@ -99,6 +105,7 @@ const refresh = async (initialize = false) => {
     status.value = value
     if (initialize) {
       draft.value = structuredClone(value.config)
+      if (draft.value.provider === 'infoflow') draft.value.apiDomain ||= defaultInfoflowApiDomain
       users.value = value.config.allowedUserIds.join('\n'); groups.value = value.config.allowedGroupIds.join('\n'); assets.value = value.config.allowedAssetIds.join('\n')
       loaded.value = true
     }
@@ -117,6 +124,7 @@ const save = async () => {
     if (disposed) return
     if (!result.ok || !result.status) { notice.value = errorText(result.error); return }
     status.value = result.status; secret.value = ''; clearSecret.value = false
+    if (draft.value.provider === 'infoflow') draft.value.apiDomain = result.status.config.apiDomain || defaultInfoflowApiDomain
     notice.value = result.status.error ? errorText(result.status.error) : t('imGateway.saved')
   } catch { if (!disposed) notice.value = t('imGateway.unavailable') }
   finally { busy.value = false }

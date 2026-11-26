@@ -1,6 +1,9 @@
 export const zhCN = {
+  'imGateway.apiDomain': "API 域名",
+  'imGateway.apiDomainHelp': "仅填域名，不含协议或路径。留空使用 api.im.baidu.com；用于如流鉴权、消息发送与卡片刷新。",
+  'imGateway.apiDomainError': "请输入有效域名，不含协议、路径或端口。",
   'imGateway.telegramSetup': "通过 BotFather 创建机器人。Bot ID 是 Bot Token 冒号前的数字，Token 填入密码框。填写数字用户 ID 和群 chat ID（通常为负数）；同一机器人只能由一个长轮询实例接收，需关闭已有 webhook。群内发送 /sessions@机器人用户名 或 @机器人用户名 加空格和正文；暂不接收话题消息。截图以 PNG 文件发送，画面重绘更新同一消息。详细步骤见本页帮助。",
-  'imGateway.infoflowSetup': "在如流管理后台创建机器人，填写 Agent ID、App Key 和 App Secret；打开接收消息服务器，选择长连接回调。授权用户填写事件 FromUserId/fromuserid，群填写 groupid。/sessions 返回 /select 命令，复制对应命令发送即可选择；群内先 @机器人。终端动画静止 4 秒后发送屏幕；图片需小于 1 MB。详细步骤见本页帮助。",
+  'imGateway.infoflowSetup': "在如流管理后台创建机器人，填写 Agent ID、App Key 和 App Secret；打开接收消息服务器，选择长连接回调。授权用户填写事件 FromUserId/fromuserid，群填写 groupid。/sessions 返回 /select 命令，复制对应命令发送即可选择；群内先 @机器人。终端重绘主动更新同一张卡片；图片需小于 1 MB。详细步骤见本页帮助。",
   'imGateway.groupIdHint': "平台群 ID",
   'imGateway.userIdHint': "平台用户 ID",
   'imGateway.channelSwitch': "一次启用一个平台。切换平台会清空未保存的身份和凭据；保存后停止旧渠道。新平台需填写自己的授权用户和群 ID。",

@@ -28,6 +28,12 @@ beforeEach(() => {
 })
 afterEach(() => { queue.stop(); vi.useRealTimers() })
 describe('Infoflow screen cards', () => {
+  it.each([['apiin.im.baidu.com', 'http://apiin.im.baidu.com'], ['custom.example.com', 'https://custom.example.com']])('uses configured domain %s for card rendering', async (apiDomain, origin) => {
+    send = createInfoflowScreenSender({ queue, accountId: '99', token, request, apiDomain })
+    await deliver('screen')
+    expect(request.mock.calls[0][0]).toBe(origin + '/api/v1/robot/card/bubble-workflow-card/render')
+  })
+
   it('creates one display-only card and updates its identity with new request instances', async () => {
     const id = await deliver('first')
     request.mockImplementation(async (_url, init) => new Response(JSON.stringify(response(JSON.parse(init!.body as string), false))))

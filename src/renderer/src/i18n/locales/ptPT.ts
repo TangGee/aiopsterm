@@ -1,5 +1,8 @@
 import { completeLocaleMessages } from './complete'
 export const ptPT = completeLocaleMessages({
+  'imGateway.apiDomain': "Domínio da API",
+  'imGateway.apiDomainHelp': "Introduza um domínio sem protocolo nem caminho. Vazio usa api.im.baidu.com para autenticação, mensagens e atualização de cartões.",
+  'imGateway.apiDomainError': "Introduza um domínio válido sem protocolo, caminho ou porta.",
   'imGateway.provider': "Plataforma",
   'imGateway.feishu': "Feishu",
   'imGateway.infoflow': "Baidu Infoflow",
@@ -19,7 +22,7 @@ export const ptPT = completeLocaleMessages({
   'imGateway.groupHelp': "Os grupos exigem uma menção explícita a este bot e autorização do utilizador e do grupo. A saída é visível aos membros.",
   'imGateway.keychainError': "Encriptação do sistema indisponível. Ative o porta-chaves; as credenciais não serão guardadas em texto simples.",
   'imGateway.telegramSetup': "Crie um bot com BotFather. Bot ID é o número antes dos dois pontos no token; introduza o token completo em Bot Token. Autorize IDs numéricos e remova qualquer webhook existente. Nos grupos use /sessions@bot_username ou @bot_username seguido do texto. Tópicos não suportados. Consulte a ajuda.",
-  'imGateway.infoflowSetup': "Introduza Agent ID, App Key e App Secret e ative callbacks por ligação persistente na consola. Autorize FromUserId/fromuserid e groupid. Envie o comando /select devolvido por /sessions, mencionando o bot nos grupos. O ecrã é enviado após quatro segundos sem redesenho. Imagens inferiores a 1 MB.",
+  'imGateway.infoflowSetup': "Introduza Agent ID, App Key e App Secret e ative callbacks por ligação persistente na consola. Autorize FromUserId/fromuserid e groupid. Envie o comando /select devolvido por /sessions, mencionando o bot nos grupos. O redesenho do terminal atualiza o mesmo cartão. Imagens inferiores a 1 MB.",
   'imGateway.allTerminals': "Modo all: permitir todos os terminais locais e anfitriões SSH guardados, incluindo os adicionados no futuro",
   'imGateway.title': "Gateway IM",
   'imGateway.connection': "Ligação",

@@ -25,6 +25,27 @@ beforeEach(() => {
   manager = make()
 })
 describe('gateway lifecycle and credentials', () => {
+  it('defaults old Infoflow settings to the public domain and persists domain changes without losing credentials', async () => {
+    saved = { config: { ...config(), provider: 'infoflow', accountId: '99', appKey: 'key', enabled: true }, encryptedSecret: 'enc:original-secret' }
+    await manager.initialize()
+    expect(manager.status().config.apiDomain).toBe('api.im.baidu.com')
+    expect(contexts.at(-1)?.apiDomain).toBe('api.im.baidu.com')
+    const next = await manager.save({ config: { ...saved.config, apiDomain: ' APIIN.IM.BAIDU.COM ' } })
+    expect(next.config.apiDomain).toBe('apiin.im.baidu.com')
+    expect(saved.config.apiDomain).toBe('apiin.im.baidu.com')
+    expect(contexts.at(-1)).toMatchObject({ apiDomain: 'apiin.im.baidu.com', secret: 'original-secret' })
+    manager.shutdown(); manager = make(); await manager.initialize()
+    expect(manager.status().config.apiDomain).toBe('apiin.im.baidu.com')
+    manager.shutdown()
+  })
+  it.each(['https://api.im.baidu.com', 'api.im.baidu.com/path', 'user@api.im.baidu.com', 'api.im.baidu.com:80', 'a..com', '-bad.com', 'bad-.com', 'a'.repeat(64) + '.com', 42])('rejects invalid API domain %s before altering the running channel', async apiDomain => {
+    const next = { ...config(), provider: 'infoflow', accountId: '99', appKey: 'key', apiDomain: apiDomain as string }
+    await manager.initialize()
+    await expect(manager.save({ config: next })).rejects.toThrow('API_DOMAIN_INVALID')
+    expect(write).not.toHaveBeenCalled()
+    manager.shutdown()
+  })
+
   it('keeps safe platform startup error codes available for diagnosis', async () => {
     await manager.initialize()
     factory = () => { throw new Error('IM_GATEWAY_TELEGRAM_WEBHOOK_CONFLICT') }

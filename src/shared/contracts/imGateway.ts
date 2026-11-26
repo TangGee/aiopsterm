@@ -5,6 +5,7 @@ export type ImGatewayConfig = {
   enabled: boolean
   accountId: string
   appKey?: string
+  apiDomain?: string
   allowedUserIds: string[]
   allowedGroupIds: string[]
   allowedAssetIds: string[]

@@ -1,5 +1,8 @@
 import { completeLocaleMessages } from './complete'
 export const deDE = completeLocaleMessages({
+  'imGateway.apiDomain': "API-Domain",
+  'imGateway.apiDomainHelp': "Hostnamen ohne Protokoll oder Pfad eingeben. Leer verwendet api.im.baidu.com für Anmeldung, Nachrichten und Kartenaktualisierungen.",
+  'imGateway.apiDomainError': "Gültigen Hostnamen ohne Protokoll, Pfad oder Port eingeben.",
   'imGateway.provider': "Plattform",
   'imGateway.feishu': "Feishu",
   'imGateway.infoflow': "Baidu Infoflow",
@@ -19,7 +22,7 @@ export const deDE = completeLocaleMessages({
   'imGateway.groupHelp': "Gruppen erfordern eine ausdrückliche Erwähnung dieses Bots sowie Benutzer- und Gruppenfreigaben. Ausgaben sind für Gruppenmitglieder sichtbar.",
   'imGateway.keychainError': "Systemverschlüsselung nicht verfügbar. Schlüsselbund aktivieren; Zugangsdaten werden nicht im Klartext gespeichert.",
   'imGateway.telegramSetup': "Bot mit BotFather erstellen. Die Zahl vor dem Doppelpunkt im Token ist die Bot ID; das vollständige Token gehört in Bot Token. Numerische Benutzer- und Gruppen-IDs freigeben und vorhandenen Webhook entfernen. In Gruppen /sessions@bot_username oder @bot_username mit Text verwenden. Themen werden nicht unterstützt. Details in der Hilfe.",
-  'imGateway.infoflowSetup': "Agent ID, App Key und App Secret eingeben und persistente Rückrufe in der Verwaltung aktivieren. FromUserId/fromuserid und groupid freigeben. Zur Auswahl den von /sessions gelieferten /select-Befehl senden, in Gruppen mit Bot-Erwähnung. Nach vier Sekunden ohne Neuzeichnung wird der Bildschirm gesendet. Bilder müssen kleiner als 1 MB sein.",
+  'imGateway.infoflowSetup': "Agent ID, App Key und App Secret eingeben und persistente Rückrufe in der Verwaltung aktivieren. FromUserId/fromuserid und groupid freigeben. Zur Auswahl den von /sessions gelieferten /select-Befehl senden, in Gruppen mit Bot-Erwähnung. Terminal-Neuzeichnungen aktualisieren dieselbe Karte. Bilder müssen kleiner als 1 MB sein.",
   'imGateway.allTerminals': "all-Modus: Alle lokalen Terminals und gespeicherten SSH-Hosts erlauben, auch künftig hinzugefügte",
   'imGateway.title': "IM-Gateway",
   'imGateway.connection': "Verbindung",

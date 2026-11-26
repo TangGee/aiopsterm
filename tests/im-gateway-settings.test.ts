@@ -14,6 +14,26 @@ beforeEach(() => {
 })
 afterEach(() => { wrapper?.unmount(); vi.useRealTimers() })
 describe('IM gateway settings', () => {
+  it('loads, edits and saves the Infoflow API domain without polling overwriting edits', async () => {
+    const config = { ...defaultImGatewayConfig, provider: 'infoflow', accountId: '99', appKey: 'key', apiDomain: 'apiin.im.baidu.com' }
+    api.status.mockResolvedValue({ config, hasAppSecret: true, connection: 'disabled', error: '', pending: 0, bindings: 0 })
+    wrapper = mount(ImGatewaySettings); await flushPromises()
+    expect((wrapper.get('[data-testid="gateway-api-domain"]').element as HTMLInputElement).value).toBe('apiin.im.baidu.com')
+    await wrapper.get('[data-testid="gateway-api-domain"]').setValue('api.im.baidu.com')
+    await vi.advanceTimersByTimeAsync(2000); await flushPromises()
+    expect((wrapper.get('[data-testid="gateway-api-domain"]').element as HTMLInputElement).value).toBe('api.im.baidu.com')
+    await wrapper.findAll('button').find(button => button.text() === 'imGateway.save')!.trigger('click'); await flushPromises()
+    expect(api.save).toHaveBeenCalledWith({ config: expect.objectContaining({ apiDomain: 'api.im.baidu.com' }) })
+    api.save.mockResolvedValue({ ok: false, error: 'IM_GATEWAY_INFOFLOW_API_DOMAIN_INVALID' })
+    await wrapper.findAll('button').find(button => button.text() === 'imGateway.save')!.trigger('click'); await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('imGateway.apiDomainError')
+  })
+  it('fills the default domain when loading old Infoflow settings', async () => {
+    api.status.mockResolvedValue({ config: { ...defaultImGatewayConfig, provider: 'infoflow' }, hasAppSecret: false, connection: 'disabled', error: '', pending: 0, bindings: 0 })
+    wrapper = mount(ImGatewaySettings); await flushPromises()
+    expect((wrapper.get('[data-testid="gateway-api-domain"]').element as HTMLInputElement).value).toBe('api.im.baidu.com')
+  })
+
   it('switches platform fields without carrying credentials or authorized identities across platforms', async () => {
     wrapper = mount(ImGatewaySettings); await flushPromises()
     await wrapper.get('[data-testid="gateway-secret"]').setValue('feishu-secret')
@@ -28,6 +48,7 @@ describe('IM gateway settings', () => {
     expect(api.save).toHaveBeenCalledWith({ config: expect.objectContaining({ provider: 'infoflow', accountId: '99', appKey: 'app-key', enabled: false, allowedUserIds: [] }), appSecret: 'infoflow-secret' })
     await wrapper.get('[data-testid="gateway-provider"]').setValue('telegram')
     expect(wrapper.find('[data-testid="gateway-app-key"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="gateway-api-domain"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Bot Token')
     expect(wrapper.text()).toContain('imGateway.telegramSetup')
   })

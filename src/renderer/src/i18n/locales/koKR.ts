@@ -1,5 +1,8 @@
 import { completeLocaleMessages } from './complete'
 export const koKR = completeLocaleMessages({
+  'imGateway.apiDomain': "API 도메인",
+  'imGateway.apiDomainHelp': "프로토콜이나 경로 없이 도메인을 입력하세요. 비워 두면 인증, 메시지 및 카드 업데이트에 api.im.baidu.com을 사용합니다.",
+  'imGateway.apiDomainError': "프로토콜, 경로, 포트 없이 유효한 도메인을 입력하세요.",
   'imGateway.provider': "플랫폼",
   'imGateway.feishu': "Feishu",
   'imGateway.infoflow': "Baidu Infoflow",
@@ -19,7 +22,7 @@ export const koKR = completeLocaleMessages({
   'imGateway.groupHelp': "그룹에서는 이 봇을 직접 멘션해야 하며 사용자와 그룹 모두 허용되어야 합니다. 출력은 그룹 구성원에게 표시됩니다.",
   'imGateway.keychainError': "시스템 자격 증명 암호화를 사용할 수 없습니다. 키링을 활성화하세요. 평문으로 저장하지 않습니다.",
   'imGateway.telegramSetup': "BotFather로 봇을 만들고 토큰의 콜론 앞 숫자를 Bot ID에, 전체 토큰을 Bot Token에 입력하세요. 숫자 사용자 및 그룹 ID를 허용하고 기존 webhook을 해제하세요. 그룹에서는 /sessions@bot_username 또는 @bot_username 뒤에 본문을 보내세요. 토픽은 지원하지 않습니다. 자세한 내용은 도움말을 확인하세요.",
-  'imGateway.infoflowSetup': "Agent ID, App Key, App Secret을 입력하고 관리 화면에서 지속 연결 콜백을 활성화하세요. FromUserId/fromuserid와 groupid를 허용하세요. /sessions에서 반환된 /select 명령으로 선택하고 그룹에서는 봇을 멘션하세요. 재그리기가 멈춘 뒤 4초 후 화면을 보내며 이미지는 1 MB 미만이어야 합니다.",
+  'imGateway.infoflowSetup': "Agent ID, App Key, App Secret을 입력하고 관리 화면에서 지속 연결 콜백을 활성화하세요. FromUserId/fromuserid와 groupid를 허용하세요. /sessions에서 반환된 /select 명령으로 선택하고 그룹에서는 봇을 멘션하세요. 터미널 다시 그리기는 동일한 카드를 업데이트합니다. 이미지는 1 MB 미만이어야 합니다.",
   'imGateway.allTerminals': "all 모드: 모든 로컬 터미널과 저장된 SSH 호스트 허용(이후 추가되는 호스트 포함)",
   'imGateway.title': "IM 게이트웨이",
   'imGateway.connection': "연결",

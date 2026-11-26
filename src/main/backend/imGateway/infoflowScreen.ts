@@ -1,8 +1,10 @@
+import { infoflowApiOrigin } from '@shared/imGatewayInfoflow'
 import { randomUUID } from 'node:crypto'
 import { AdapterQueue } from './adapterUtils'
 import type { GatewayMessage, GatewayScreenSender } from './gatewayTypes'
 
-export const infoflowRenderUrl = 'http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render'
+const renderPath = '/api/v1/robot/card/bubble-workflow-card/render'
+export const infoflowRenderUrl = infoflowApiOrigin() + renderPath
 const callerName = 'aiopsterm_terminal_output'
 const ownerKey = (message: GatewayMessage) => JSON.stringify([message.accountId, message.tenantId, message.conversationType, message.conversationId, message.senderId])
 type Attempt = { id: string; state: 'pending' | 'succeeded' | 'failed'; created?: boolean; revision?: number }
@@ -11,9 +13,11 @@ type Card = { owner: string; attempts: Attempt[] }
 export const createInfoflowScreenSender = (options: {
   queue: AdapterQueue
   accountId: string
+  apiDomain?: string
   token: () => Promise<string>
   request?: typeof fetch
 }): GatewayScreenSender => {
+  const renderUrl = infoflowApiOrigin(options.apiDomain) + renderPath
   const cards = new Map<string, Card>()
   options.queue.abort.signal.addEventListener('abort', () => cards.clear(), { once: true })
   const request = options.request || fetch
@@ -38,7 +42,7 @@ export const createInfoflowScreenSender = (options: {
       if (!await current()) throw new Error('IM_GATEWAY_INFOFLOW_CARD_CANCELLED')
       const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), match => match[0].length + 1)))
       const receiver = { type: message.conversationType === 'group' ? 'group' : 'user', id: message.conversationId }
-      const response = await request(infoflowRenderUrl, {
+      const response = await request(renderUrl, {
         method: 'POST', redirect: 'error',
         headers: { Authorization: `Bearer-${token}`, 'Content-Type': 'application/json; charset=utf-8' },
         signal: AbortSignal.any([options.queue.abort.signal, AbortSignal.timeout(15000)]),
