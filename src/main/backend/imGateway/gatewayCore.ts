@@ -2,6 +2,7 @@ import { keyDataForTerminal } from '@shared/terminalKeys'
 import { createHash, randomBytes } from 'crypto'
 import { setTimeout as settleTerminalInput } from 'node:timers/promises'
 import { gatewayScreenTail } from './gatewayScreenText'
+import { GatewaySshAuth } from './gatewaySshAuth'
 import { GatewayOutputRelay } from './gatewayOutputRelay'
 import { stripVTControlCharacters } from 'util'
 import type { ControlTerminalSummary } from '@shared/contracts/control'
@@ -10,7 +11,7 @@ import type { GatewayAudit, GatewayAuditFields, GatewayBinding, GatewayCard, Gat
 
 const auditHash = (value: string) => createHash('sha256').update(value).digest('hex')
 
-const gatewayActions = new Set(['/help', '/keymap', '/sessions', '/new', '/bind', '/unbind', '/run', '/send', '/key', '/screenshot', '/read', '/interrupt', '/status', '/binding'])
+const gatewayActions = new Set(['/help', '/auth', '/keymap', '/sessions', '/new', '/bind', '/unbind', '/run', '/send', '/key', '/screenshot', '/read', '/interrupt', '/status', '/binding'])
 export const gatewayKeyHelp = [
   '按键帮助',
   '用法: /key <按键>',
@@ -64,7 +65,7 @@ export const gatewayKeyHelp = [
   'Ctrl+Shift 等扩展组合需要目标程序支持键盘协议。',
   '重复修饰键、未知键和 esc enter 这样的多键序列会被拒绝。'
 ].join('\n')
-export const gatewayHelp = '/sessions 选择终端列表\n/new 新建终端列表\n/unbind 解除绑定\n/run <单行命令> 输入并回车\n/send <文字> 仅输入\n/read 查看最近屏幕\n/screenshot 查看绑定终端截图\n/key <按键> 发送按键\n/keymap 查看完整按键映射（/help key 也可）\n/interrupt 发送 Ctrl+C\n/binding 查看当前绑定（/status 也可）\n/help 查看帮助\n绑定后普通消息和 /model 等非内置斜杠命令直接输入终端并回车。\n与网关命令重名时可用 /run 转发，例如 /run /help。\n\n' + gatewayKeyHelp
+export const gatewayHelp = '/sessions 选择终端列表\n/new 新建终端列表\n/auth 填写绑定 SSH 的密码或验证码\n/unbind 解除绑定\n/run <单行命令> 输入并回车\n/send <文字> 仅输入\n/read 查看最近屏幕\n/screenshot 查看绑定终端截图\n/key <按键> 发送按键\n/keymap 查看完整按键映射（/help key 也可）\n/interrupt 发送 Ctrl+C\n/binding 查看当前绑定（/status 也可）\n/help 查看帮助\n绑定后普通消息和 /model 等非内置斜杠命令直接输入终端并回车。\n与网关命令重名时可用 /run 转发，例如 /run /help。\n\n' + gatewayKeyHelp
 
 export const gatewayOutput = (text: string) => {
   const clean = stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').replace(/<at\b/gi, '< at')
@@ -77,6 +78,7 @@ export class GatewayCore {
   private choices = new Map<string, { key: string; command: string; expires: number; audit: GatewayAuditFields }>()
   private disconnected = new WeakSet<GatewayBinding>()
   private relays = new Map<string, GatewayOutputRelay>()
+  private sshAuth: GatewaySshAuth
   private count = 0
   private lastMessageAt?: number
   constructor(private options: {
@@ -90,9 +92,9 @@ export class GatewayCore {
     sendScreen?: GatewayScreenSender
     audit: GatewayAudit
     now?: () => number
-  }) {}
+  }) { this.sshAuth = new GatewaySshAuth(options.terminal, options.now) }
   get status() { return { pending: this.count, bindings: this.options.state.bindingCount, lastMessageAt: this.lastMessageAt } }
-  stop() { this.active = false; for (const relay of this.relays.values()) relay.stop(); this.choices.clear() }
+  stop() { this.active = false; this.sshAuth.stop(); for (const relay of this.relays.values()) relay.stop(); this.choices.clear() }
   async drain() { await Promise.all([...this.queues.values(), ...[...this.relays.values()].map(relay => relay.drain())]) }
   private authorized(message: GatewayMessage) {
     const policy = this.options.policy()
@@ -125,6 +127,9 @@ export class GatewayCore {
   }
   private follow(message: GatewayMessage, key: string, binding: GatewayBinding, terminal: ControlTerminalSummary) {
     if (this.relays.has(key) || !this.options.send || !this.options.terminal.subscribe) return
+    // A restored binding may first be used by /auth. Output subscriptions only
+    // need routing metadata and must not retain the authentication input.
+    message = { ...message, text: '' }
     this.disconnected.delete(binding)
     const relay = new GatewayOutputRelay({ terminal: this.options.terminal, binding, message,
       valid: () => this.bindingValid(message, key, binding, terminal), send: this.options.send, sendScreen: this.options.sendScreen, screenQuietMs: this.options.screenQuietMs,
@@ -141,6 +146,7 @@ export class GatewayCore {
   private bind(message: GatewayMessage, key: string, terminal: ControlTerminalSummary) {
     const binding = { sessionId: terminal.sessionId!, panelId: terminal.panelId }
     const previous = this.options.state.binding(key)
+    this.sshAuth.clear(key)
     this.options.state.bind(key, binding)
     this.relays.get(key)?.stop(); this.relays.delete(key)
     this.follow(message, key, binding, terminal)
@@ -148,7 +154,15 @@ export class GatewayCore {
       ...binding, titleHash: auditHash(terminal.title),
       ...(previous ? { previousSessionId: previous.sessionId, previousPanelId: previous.panelId } : {})
     })
+    if (this.sshAuth.pending(binding)) return this.authPrompt(message, key, binding)
+    if (terminal.kind === 'ssh' && terminal.status === 'connecting') return `已绑定 ${terminal.title}，SSH 仍在连接。发送 /auth 查看密码或验证码提示，/binding 查看状态。`
     return `已绑定 ${terminal.title}。直接发送文字即可输入并回车，输出会自动回传。/sessions 切换终端，/unbind 解除绑定。`
+  }
+  private authPrompt(message: GatewayMessage, key: string, binding: GatewayBinding, command = '/auth'): string | GatewayCard {
+    if (message.conversationType !== 'direct') return 'SSH 认证仅支持机器人私聊。请在私聊中用 /sessions 选择该终端，再发送 /auth。'
+    const text = this.sshAuth.handle(key, binding, command)
+    const cancel = this.sshAuth.cancelCommand(key)
+    return cancel ? this.card(message, key, 'SSH 认证', text, [{ label: '查看认证', command: '/auth' }, { label: '取消认证', command: cancel }]) : text
   }
   private card(message: GatewayMessage, key: string, title: string, text: string, buttons: { label: string; command: string; kind?: 'option' }[]): GatewayCard {
     const now = this.options.now?.() ?? Date.now()
@@ -222,13 +236,13 @@ export class GatewayCore {
     const argument = action ? match?.[2] || '' : ''
     if (action === '/keymap' || action === '/help' && argument.trim().toLowerCase() === 'key') return gatewayKeyHelp
     if (action === '/help') return gatewayHelp
-    if (action === '/unbind') { this.options.state.bind(key); this.relays.get(key)?.stop(); this.relays.delete(key); return '已解除绑定。' }
+    if (action === '/unbind') { this.sshAuth.clear(key); this.options.state.bind(key); this.relays.get(key)?.stop(); this.relays.delete(key); return '已解除绑定。' }
     const terminals = (await this.options.terminal.list()).filter(item => this.allowed(item))
     if (!this.active || !this.authorized(message)) throw new Error('IM_GATEWAY_STOPPED')
     if (action === '/sessions' || action === '/new' && !argument.startsWith('open:')) {
       const entries: { label: string; command: string }[] = []
       if (action === '/sessions') {
-        for (const item of terminals) entries.push({ label: `${item.title} (${item.host || 'Local'})`, command: `/bind ${item.sessionId}` })
+        for (const item of terminals) entries.push({ label: `${item.title} (${item.host || 'Local'})${this.sshAuth.pending({ sessionId: item.sessionId!, panelId: item.panelId }) ? ' [待认证]' : item.kind === 'ssh' && item.status === 'connecting' ? ' [连接中]' : ''}`, command: `/bind ${item.sessionId}` })
       } else {
         if (this.localAllowed()) entries.push({ label: '新建本机终端', command: '/new open:local' })
         for (const host of await this.options.terminal.hosts?.() || []) {
@@ -263,10 +277,17 @@ export class GatewayCore {
     const terminal = binding && terminals.find(item => item.sessionId === binding.sessionId && item.panelId === binding.panelId)
     if (!binding) return '没有可用的绑定，请发送 /sessions 并点击卡片选择终端。'
     if (!terminal) {
+      this.sshAuth.clear(key)
       this.relays.get(key)?.stop()
       return '绑定的终端已断开、关闭或不再授权，本条消息未写入终端。请发送 /sessions 重新选择，或 /new 新建终端。'
     }
     this.follow(message, key, binding, terminal)
+    if (action === '/auth') {
+      if (!await this.bindingValid(message, key, binding, terminal)) { this.sshAuth.clear(key); return '绑定或权限已变化，本条认证输入未提交。' }
+      return this.authPrompt(message, key, binding, text)
+    }
+    if (this.sshAuth.pending(binding)) return this.authPrompt(message, key, binding)
+    if (terminal.kind === 'ssh' && terminal.status && terminal.status !== 'running') return `当前绑定 ${terminal.title}，SSH ${terminal.status === 'connecting' ? '仍在连接，发送 /auth 查看密码或验证码提示' : '尚未就绪，请在桌面检查连接'}。本条消息未写入终端。`
     if (action === '/status' || action === '/binding') return `当前绑定：${terminal.title}。${terminal.kind === 'local' ? '本机终端' : `SSH 主机：${terminal.host || terminal.title}`}，已连接。普通消息会输入此终端，/unbind 解除绑定。`
     if (this.terminalLocks.has(binding.sessionId)) return '该终端正在处理另一条网关请求，请稍后重试。'
     this.terminalLocks.add(binding.sessionId)

@@ -71,7 +71,7 @@ describe('gateway terminal output', () => {
     else terminals[0].connected = false
     await vi.advanceTimersByTimeAsync(5000)
     expect(send).toHaveBeenCalledOnce()
-    expect(send).toHaveBeenCalledWith(message, expect.stringContaining('终端已断开或关闭'))
+    expect(send).toHaveBeenCalledWith({ ...message, text: '' }, expect.stringContaining('终端已断开或关闭'))
     publishTerminalOutput('session', 'late output'); await vi.advanceTimersByTimeAsync(5000)
     expect(send).toHaveBeenCalledOnce()
     expect(terminal.write).not.toHaveBeenCalled()
@@ -130,7 +130,7 @@ describe('gateway terminal output', () => {
     await core.receive({ ...message, messageId: 'input', text: 'hello' }); await core.drain()
     await vi.advanceTimersByTimeAsync(5000)
     expect(send).toHaveBeenCalledOnce()
-    expect(send).toHaveBeenCalledWith(message, expect.stringContaining('此前输入是否执行完成'))
+    expect(send).toHaveBeenCalledWith({ ...message, text: '' }, expect.stringContaining('此前输入是否执行完成'))
     expect(terminal.write).toHaveBeenCalledTimes(2)
   })
   it('starts a new output card after chat input and key acknowledgements', async () => {
@@ -525,7 +525,7 @@ describe('gateway terminal output', () => {
     expect(terminal.write).toHaveBeenNthCalledWith(1, binding, 'pwd')
     expect(terminal.write).toHaveBeenNthCalledWith(2, binding, '\r')
     publishTerminalOutput('session', 'still connected'); await vi.advanceTimersByTimeAsync(1000)
-    expect(send).toHaveBeenCalledWith(message, 'still connected')
+    expect(send).toHaveBeenCalledWith({ ...message, text: '' }, 'still connected')
   })
   it('integrates binding, input and output, then stops on unbind, rebind and terminal restart', async () => {
     const terminal: GatewayTerminalPort = {
@@ -541,7 +541,7 @@ describe('gateway terminal output', () => {
     expect(terminal.write).toHaveBeenNthCalledWith(1, binding, 'pwd')
     expect(terminal.write).toHaveBeenNthCalledWith(2, binding, '\r')
     publishTerminalOutput('session', '/home/user\n'); await vi.advanceTimersByTimeAsync(1000)
-    expect(send).toHaveBeenLastCalledWith(message, '/home/user\n')
+    expect(send).toHaveBeenLastCalledWith({ ...message, text: '' }, '/home/user\n')
     await core.receive({ ...message, messageId: 'unbind', text: '/unbind' }); await core.drain()
     publishTerminalOutput('session', 'after unbind'); await vi.advanceTimersByTimeAsync(1000)
     expect(send).toHaveBeenCalledOnce()

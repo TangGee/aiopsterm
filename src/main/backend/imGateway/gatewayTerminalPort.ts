@@ -1,10 +1,12 @@
 import { gatewayScreenTailLines } from './gatewayScreenText'
 import type { ControlResponse, ControlTerminalSummary } from '@shared/contracts/control'
 import { subscribeTerminalOutput } from '../terminal/terminalOutputEvents'
+import { terminalAuthRequests } from '../terminal/terminalAuthRequests'
 import type { GatewayHost, GatewayTerminalPort } from './gatewayTypes'
 
 type Invoke = (method: string, params?: Record<string, unknown>) => Promise<ControlResponse>
 export const createGatewayTerminalPort = (invoke: Invoke): GatewayTerminalPort => ({
+  auth: terminalAuthRequests,
   list: async () => {
     const response = await invoke('terminal.list')
     if (!response.ok || !Array.isArray(response.data?.terminals)) throw new Error('IM_GATEWAY_TERMINALS_UNAVAILABLE')

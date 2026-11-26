@@ -1,4 +1,5 @@
 import { publishTerminalOutput } from './backend/terminal/terminalOutputEvents'
+import { terminalAuthRequests } from './backend/terminal/terminalAuthRequests'
 import { BrowserWindow, ipcMain, type IpcMainEvent } from 'electron'
 import {
   appendCodexTerminalBridgeData,
@@ -141,6 +142,9 @@ export const createMainTerminalRuntime = (input: TerminalRuntimeInput) => {
         errorCode: 'TERMINAL_SESSION_NOT_FOUND',
         errorMessage: `Terminal session not found: ${id}`
       }
+    }
+    if (session.kind === 'ssh' && terminalAuthRequests.current(id)) {
+      return { ok: false, errorCode: 'TERMINAL_AUTH_REQUIRED', errorMessage: 'Complete the pending SSH authentication before sending terminal input.' }
     }
     if (terminalDebugLogs) logRuntimeEvent('debug', 'control.terminal-write.request', { id, kind: session.kind, bytes })
     if (session.kind === 'ssh') {
@@ -422,13 +426,15 @@ export const createMainTerminalRuntime = (input: TerminalRuntimeInput) => {
     if (result.status === 'success' || result.final) keyboardInteractiveOwners.delete(result.id)
   }
 
-  const requestTerminalKeyboardInteractive = (owner: BrowserWindow, request: TerminalKeyboardInteractiveRequest) =>
+  const requestTerminalKeyboardInteractive = (owner: BrowserWindow, request: TerminalKeyboardInteractiveRequest, sessionId?: string) =>
     new Promise<TerminalKeyboardInteractiveResponse>((resolve, reject) => {
       let settled = false
+      let unregisterAuth: (() => void) | undefined
       keyboardInteractiveOwners.set(request.id, owner)
       const responseChannel = `terminal:keyboard-interactive:response:${request.id}`
       const cancelChannel = `terminal:keyboard-interactive:cancel:${request.id}`
       const cleanup = () => {
+        unregisterAuth?.()
         ipcMain.off(responseChannel, handleResponse)
         ipcMain.off(cancelChannel, handleCancel)
         keyboardInteractivePending.delete(request.id)
@@ -461,6 +467,9 @@ export const createMainTerminalRuntime = (input: TerminalRuntimeInput) => {
 
       ipcMain.on(responseChannel, handleResponse)
       ipcMain.on(cancelChannel, handleCancel)
+      if (sessionId) unregisterAuth = terminalAuthRequests.register(sessionId, request,
+        response => settle(() => resolve(response)),
+        () => settle(() => reject(new Error('SSH authentication canceled by user.'))))
       keyboardInteractivePending.set(request.id, {
         dismiss: (message = 'SSH authentication prompt was closed.') => {
           settle(() => reject(new Error(message)))
@@ -570,9 +579,10 @@ export const createMainTerminalRuntime = (input: TerminalRuntimeInput) => {
         sendTerminalExit(owner, event, code ?? event.code ?? null)
       },
       data: (chunk) => sendTerminalData(owner, id, chunk),
-      keyboardInteractive: (request) => requestTerminalKeyboardInteractive(owner, request),
+      keyboardInteractive: (request) => requestTerminalKeyboardInteractive(owner, request, id),
       keyboardInteractiveResult: (result) => sendTerminalKeyboardInteractiveResult(owner, result),
       closed: () => {
+        terminalAuthRequests.cancelSession(id)
         flushTerminalDataForSession(id, 'session-closed')
         flushDataSummary(id, 'session-closed')
         unregisterCodexTerminalBridgeSession(id)
@@ -627,6 +637,7 @@ export const createMainTerminalRuntime = (input: TerminalRuntimeInput) => {
     // Application cleanup must not turn recoverable tabs into user-closed tabs.
     sessions.forEach((session) => shutdownSessionIds.add(session.id))
     sessions.forEach((session) => {
+      terminalAuthRequests.cancelSession(session.id)
       flushTerminalDataForSession(session.id, 'kill-all')
       flushDataSummary(session.id, 'kill-all')
       if (session.kind === 'ssh') {

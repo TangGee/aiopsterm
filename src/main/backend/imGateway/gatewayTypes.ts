@@ -1,5 +1,6 @@
 import type { ControlTerminalSummary } from '@shared/contracts/control'
 import type { ImGatewayConnectionState } from '@shared/contracts/imGateway'
+import type { TerminalAuthRequest } from '../terminal/terminalAuthRequests'
 
 export type GatewayMessage = {
   provider: string
@@ -40,6 +41,11 @@ export type GatewayAuditFields = {
 export type GatewayAudit = (event: string, message: GatewayMessage, action?: string, fields?: GatewayAuditFields) => void
 export type GatewayScreenSender = (message: GatewayMessage, text: string, previousMessageId?: string, valid?: () => Promise<boolean>) => Promise<string>
 export type GatewayTerminalPort = {
+  auth?: {
+    current: (sessionId: string) => TerminalAuthRequest | undefined
+    submit: (sessionId: string, nonce: string, responses: string[]) => boolean
+    cancel: (sessionId: string, nonce: string) => boolean
+  }
   list: () => Promise<ControlTerminalSummary[]>
   hosts?: () => Promise<GatewayHost[]>
   create?: (assetId?: string, active?: () => boolean) => Promise<ControlTerminalSummary>

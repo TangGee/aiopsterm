@@ -82,6 +82,14 @@
 
 每个聊天身份串行处理，独立聊天可以并行。全局最多 32 条已接受且未完成的消息。对同一终端的重叠操作返回忙，不自动重复执行。停用、更新权限或应用退出后不执行排队中的操作；已经送出的输入无法撤回。
 
+## SSH 认证桥接
+
+`terminal/terminalAuthRequests.ts` 只登记 `terminalRuntime.createSshTerminal` 创建的桌面 SSH 会话。登记时显式传入后端 sessionId，不从可变显示名或回调 connectionId 推断；生成独立 nonce 区分复用请求 ID 的不同认证尝试。IM 的提交和取消直接完成原 `requestTerminalKeyboardInteractive` Promise，复用桌面的超时、结果与弹窗关闭流程。桌面答复、取消、超时和会话关闭会移除登记；同一请求仅可消费一次。外部 MCP 的权限和认证注册表不受影响。
+
+`gatewaySshAuth.ts` 为完整聊天身份和精确 sessionId/panelId 生成一次性编号。每次提交重新检查当前请求 nonce、截止时间、绑定及用户/资产权限；仅私聊可填写。多项输入逐项换编号并在内存收集，全部填写后一次性交给原认证 Promise，明确 `rememberPassword: false`；不经过 PTY 写入或命令历史。最多 128 个在途交互，每项最多 4096 字符，最多 8 项，到期、切换、停用时清除中间值；桌面优先完成后，下一次操作拒绝旧编号。过期或错误 `/auth` 始终作为网关指令拒绝，不回退到普通终端输入。
+
+列表保留已分配会话的待认证 tab，并标注待认证/连接中。绑定时可显示现有提示；迟到提示或后续认证轮次通过 `/auth` 获取，不自动切换到新 tab。SSH 未就绪时拦截普通消息和按键；主进程控制写入入口也检查认证登记，防止读取状态之后新出现的弹窗导致输入排队。输出订阅只保留路由元数据，不长期持有触发消息中的认证输入。提交回执不声称 SSH 登录成功，状态仍由原连接生命周期决定。用户步骤与聊天记录限制集中在[SSH 认证](../usage/im-gateway.md#通过私聊完成-ssh-认证)。
+
 ## 持久化与重试语义
 
 统一消息要求非空身份字段（最多 512 字符）、有效时间和已知聊天类型。消息正文不设置额外长度上限，飞书适配器也不限制文本 JSON 的长度；忽略超过 5 分钟或来自未来超过 60 秒的消息。允许列表每项最多 100 个 ID。
@@ -117,6 +125,8 @@ SDK 原始日志关闭，避免请求对象、token 和消息正文进入日志�
 | 测试文件 | 验收边界 |
 | --- | --- |
 | `tests/terminal-keys-backend.test.ts` | 单键/双键/三键精确编码、修饰键顺序/分隔符、Ctrl+Shift 不降级成 Ctrl、无效组合拒绝 |
+| `tests/im-gateway-auth-backend.test.ts` | 待认证 tab 可见、私聊认证、多项/跳板机、编号轮换/超时、取消、桌面竞争、用户/聊天/平台/绑定/资产隔离、停用/撤权、无 PTY 写入和状态文件凭据 |
+| `tests/main-terminal-ssh-auth-backend.test.ts` | 真实主进程认证 Promise 到 SSH 密码运行时、桌面结果与监听清理、超时/取消/关闭、外部 MCP 隔离、日志无提交值 |
 | `tests/im-gateway-core-backend.test.ts` | 用户/群/主机权限、绑定隔离、断线失效、跨重启去重、队列、限流、停用、损坏/不可写状态、输入与输出边界、/binding 与 /status 查询、断开/关闭/替换会话及写入期间断开的明确回执、控制按键精确字节/不追加回车/无效键/权限/去重、all、卡片翻页/隔离/一次性选择、新建自动绑定、普通消息输入 |
 | `tests/im-gateway-telegram-backend.test.ts`、`tests/im-gateway-infoflow-backend.test.ts` | 平台事件与身份校验、明确提及、选择命令/按钮、图片有效性与撤权、长消息、编辑失败、SDK 日志脱敏、DNS/鉴权/HTTP 失败阶段、接收与过滤原因、握手超时和停止后迟到回调 |
 | `tests/im-gateway-infoflow-choices-backend.test.ts`、`tests/im-gateway-infoflow-transport-backend.test.ts` | 轻交互卡发送、原卡刷新、6 按钮上限、回调字段及归属验证、重复/过时拒绝、真实 SDK 帧到持久化绑定及生命周期 |
