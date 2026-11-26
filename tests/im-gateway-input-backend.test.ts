@@ -38,6 +38,34 @@ describe('IM input submission', () => {
     expect(writes()).toEqual([input, '\r'])
     expect(vi.mocked(terminal.write).mock.calls.every(call => call[0] === binding)).toBe(true)
   })
+  it.each([2048, 2049, 4096, 4097, 16385])('delivers all %i characters for chat, run and send', async length => {
+    const input = '文'.repeat(length)
+    for (const prefix of ['', '/run ', '/send ']) {
+      vi.mocked(terminal.write).mockClear()
+      const incoming = event(prefix + input)
+      await core.receive(incoming); await core.receive(incoming)
+      await vi.advanceTimersByTimeAsync(200); await core.drain()
+      expect(writes()).toEqual(prefix === '/send ' ? [input] : [input, '\r'])
+      expect(vi.mocked(terminal.write).mock.calls.every(call => call[0] === binding)).toBe(true)
+    }
+  })
+  it('preserves a long multiline message without truncating or adding extra submits', async () => {
+    const input = 'line\tvalue\r\n'.repeat(2000)
+    await core.receive(event(input)); await vi.advanceTimersByTimeAsync(200); await core.drain()
+    expect(writes()).toEqual(['\x1b[200~' + input.replace(/\r\n/g, '\n') + '\x1b[201~', '\r'])
+  })
+  it.each(['', '/run ', '/send '])('still rejects control characters in long input (%#)', async prefix => {
+    await core.receive(event(prefix + 'x'.repeat(16385) + '\x03'))
+    await vi.advanceTimersByTimeAsync(200); await core.drain()
+    expect(writes()).toEqual([])
+    expect(reply).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('控制字符'))
+  })
+  it.each(['/run ', '/send '])('keeps explicit terminal commands single line (%#)', async prefix => {
+    await core.receive(event(prefix + 'x'.repeat(4097) + '\nnext'))
+    await vi.advanceTimersByTimeAsync(200); await core.drain()
+    expect(writes()).toEqual([])
+    expect(reply).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('单行'))
+  })
   it('preserves multiline paste boundaries before a single independent submit', async () => {
     await core.receive(event('first\r\nsecond\tline')); await vi.advanceTimersByTimeAsync(200); await core.drain()
     expect(writes()).toEqual(['\x1b[200~first\nsecond\tline\x1b[201~', '\r'])
@@ -69,13 +97,14 @@ describe('IM input submission', () => {
     else if (reason === 'asset' || reason === 'disconnect') expect(reply).toHaveBeenCalledWith(incoming, expect.stringContaining('本条消息未写入终端'))
     else expect(reply).not.toHaveBeenCalled()
   })
-  it('uses ordinary input limits and control-character protection for slash input', async () => {
-    const maximum = '/custom ' + 'x'.repeat(4088)
-    await core.receive(event(maximum)); await vi.advanceTimersByTimeAsync(200); await core.drain()
-    expect(writes()).toEqual([maximum, '\r'])
-    await core.receive(event(maximum + 'x')); await core.receive(event('/model\x1b[A'))
+  it('forwards long slash input while preserving control-character protection', async () => {
+    const input = '/custom ' + 'x'.repeat(16385)
+    await core.receive(event(input)); await vi.advanceTimersByTimeAsync(200); await core.drain()
+    expect(writes()).toEqual([input, '\r'])
+    await core.receive(event(input + '\x1b[A'))
     await vi.advanceTimersByTimeAsync(200); await core.drain()
-    expect(writes()).toEqual([maximum, '\r'])
+    expect(writes()).toEqual([input, '\r'])
+    expect(reply).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('控制字符'))
   })
   it('reserves gateway help while allowing explicit terminal help through /run', async () => {
     await core.receive(event('/help')); await vi.advanceTimersByTimeAsync(0); await core.drain()

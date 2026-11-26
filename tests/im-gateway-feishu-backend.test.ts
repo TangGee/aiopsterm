@@ -102,6 +102,12 @@ describe('Feishu adapter', () => {
     expect(normalizeFeishuMessage(event({ message: { ...event().message, content: '{broken' } }), appId)).toBeNull()
     expect(normalizeFeishuMessage(event({ message: { ...event().message, message_type: 'image' } }), appId)).toBeNull()
   })
+  it.each([16383, 16384, 16385, 32768])('accepts a text JSON payload of %i characters without truncation', length => {
+    const text = '文'.repeat(length - JSON.stringify({ text: '' }).length)
+    const content = JSON.stringify({ text })
+    expect(content.length).toBe(length)
+    expect(normalizeFeishuMessage(event({ message: { ...event().message, content } }), appId)?.text).toBe(text)
+  })
   it('requires mention of this exact bot in groups and strips only its prefix', () => {
     const data = event({ message: { ...event().message, chat_type: 'group', content: '{"text":"@_user_1 /run pwd"}', mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot' } }] } })
     expect(normalizeFeishuMessage(data, appId, 'ou_bot')?.text).toBe('/run pwd')

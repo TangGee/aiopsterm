@@ -170,7 +170,7 @@ export class GatewayCore {
       return typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\x00-\x1f]/.test(value)
     }) || typeof message.text !== 'string' || !['direct', 'group'].includes(message.conversationType)) return
     if (!this.active || !this.authorized(message)) return
-    if (!Number.isFinite(message.createdAt) || now - message.createdAt > 300000 || message.createdAt > now + 60000 || message.text.length > 4096) return
+    if (!Number.isFinite(message.createdAt) || now - message.createdAt > 300000 || message.createdAt > now + 60000) return
     if (this.count >= 32) throw new Error('IM_GATEWAY_BUSY')
     if (!this.options.state.claim(message, now)) return
     const key = gatewayConversationKey(message)
@@ -281,7 +281,7 @@ export class GatewayCore {
       if (action === '/interrupt') { await this.options.terminal.write(binding, '\x03'); return '已发送 Ctrl+C。使用 /read 查看当前屏幕。' }
       const input = action ? argument : text.replace(/\r\n?/g, '\n')
       const invalid = action ? /[\x00-\x1f\x7f]/.test(input) : /[\x00-\x08\x0b-\x1f\x7f]/.test(input)
-      if (!input || input.length > (action ? 2048 : 4096) || invalid) return '输入过长或含控制字符；普通消息最多 4096 字符，/run 和 /send 只接受最多 2048 字符的单行文字。'
+      if (!input || invalid) return '输入为空或含控制字符；/run 和 /send 只接受单行文字。'
       const data = !action && /[\n\t]/.test(input) ? `\x1b[200~${input}\x1b[201~` : input
       await this.options.terminal.write(binding, data)
       if (action !== '/send') {

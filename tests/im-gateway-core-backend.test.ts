@@ -165,7 +165,7 @@ describe('IM gateway core', () => {
     expect(port.write).toHaveBeenCalledTimes(4)
   })
   it('ignores unauthorized identities, unapproved groups, old events, and future timestamps', async () => {
-    for (const patch of [{ senderId: 'unknown' }, { conversationType: 'group' as const, conversationId: 'unknown' }, { createdAt: now - 300001 }, { createdAt: now + 60001 }, { text: 'x'.repeat(4097) }]) await receive('/sessions', patch)
+    for (const patch of [{ senderId: 'unknown' }, { conversationType: 'group' as const, conversationId: 'unknown' }, { createdAt: now - 300001 }, { createdAt: now + 60001 }]) await receive('/sessions', patch)
     expect(port.list).not.toHaveBeenCalled(); expect(replies).toEqual([])
   })
   it('does not expose or bind unapproved assets or local terminals', async () => {
@@ -222,7 +222,7 @@ describe('IM gateway core', () => {
   })
   it('rejects multiline/control input without writing it', async () => {
     await receive('/bind session')
-    for (const text of ['/run ls\nrm file', '/send hi\x1b[31m', '/run ' + 'x'.repeat(2049)]) await receive(text)
+    for (const text of ['/run ls\nrm file', '/send hi\x1b[31m']) await receive(text)
     expect(port.write).not.toHaveBeenCalled()
   })
   it('limits pending messages and serializes shared terminal access', async () => {

@@ -12,7 +12,7 @@ export const normalizeFeishuMessage = (event: FeishuEvent, appId: string, botOpe
   if (!message || message.message_type !== 'text' || !['p2p', 'group'].includes(message.chat_type)) return null
   if (![senderId, tenantId, message.chat_id, message.message_id].every(value => typeof value === 'string' && value.length > 0 && value.length <= 512)) return null
   try {
-    if (typeof message.content !== 'string' || message.content.length > 16384) return null
+    if (typeof message.content !== 'string') return null
     const content = JSON.parse(message.content)
     if (typeof content.text !== 'string') return null
     // Group messages must explicitly mention a bot. Allowlisting the chat is still enforced by the gateway.
