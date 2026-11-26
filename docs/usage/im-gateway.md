@@ -122,6 +122,10 @@ App Secret 使用操作系统凭据加密保存，不返回设置页、不进入
 - `networkCode: ENOTFOUND/EAI_AGAIN` 或 `dnsFailure: true`：DNS 问题；`ECONNREFUSED` 为连接拒绝，`ECONNRESET` 为连接重置，`timeout: true` 或超时错误码表示超时。
 - `httpStatus`：SDK 或请求层提供的 HTTP 状态，如 401/403/502；`platformCode` 只记录可安全解析的数字平台错误码。没有提供结构化状态的 SDK 错误仅记录阶段与固定类别，不保留原始异常、HTTP 请求体或响应正文。未知字符串错误码不原样输出。
 
+如果完全找不到 `im.gateway`，先在正在使用的应用中通过“设置 > 关于 > 打开日志目录”定位 `aiopsterm-runtime.log`，同时检查 `.1`、`.2`、`.3` 轮转备份。它不是前端开发者控制台或 `electron-preview.log`；这些 info/warn 事件不依赖“调试日志”开关。在 IM 设置中“保存并应用”会再次记录 `configured`，无需等待机器人消息。若日志文件没有更新，需排查目录写入权限、磁盘空间或进程标准错误中的 `[aiopsterm runtime log] failed to write log entry`。
+
+升级后仍无诊断日志时，还需核对实际运行的安装包。单实例机制会在旧进程存在时唤起旧窗口并退出新进程，双击下载的新 AppImage 不等于完成进程更新。同版本的排查包不能只用 `0.1.4` 区分，应核对完整文件名和 SHA-256；在妥善处理当前终端任务后退出旧应用，再运行所下载的新文件。缺少远端机器的运行文件和日志证据时，不把旧进程、路径错误或平台未投递中的任一种当作已确认根因。
+
 新版本有 `connection: connected`，测试时始终没有 `received` 或 SDK 异常记录，只能定位到 SDK 交付事件之前；需核对开放平台消息订阅、应用/机器人对应关系及是否有其他机器使用相同应用连接，不能据此认定用户 ID 填错。旧版本只记录已接受消息的日志，空日志也可能是本地过滤，不能据此断言平台没有投递。
 
 应用 userData 目录下，`im-gateway.json` 保存网关配置与加密 Secret，`im-gateway-state.json` 保存消息去重凭据和绑定。它们不包含命令历史。状态文件损坏时网关拒绝启动；排障时先退出应用、备份文件，不要在运行中清除去重记录。
