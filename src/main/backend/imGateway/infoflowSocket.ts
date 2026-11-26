@@ -8,6 +8,21 @@ export const guardInfoflowSocketErrors = (socket: WSClient) => {
   const dispatcher: unknown = Reflect.get(socket, 'eventDispatcher')
   if (!(dispatcher instanceof EventEmitter)) throw new Error('IM_GATEWAY_INFOFLOW_SDK_INCOMPATIBLE')
   EventEmitter.prototype.addListener.call(dispatcher, 'error', () => {})
+  // SDK 0.1.7 routes any top-level groupid to group system events first.
+  // Recognize the documented card envelope before that routing; otherwise an
+  // extra platform groupid field can swallow a valid TRIGGER callback.
+  const dispatchFrame = Reflect.get(dispatcher, 'dispatchFrame')
+  if (typeof dispatchFrame === 'function') {
+    Reflect.set(dispatcher, 'dispatchFrame', async (payload: unknown, headers: unknown) => {
+      if (payload !== null && typeof payload === 'object' && 'EventType' in payload && payload.EventType === 'TRIGGER' &&
+        'taskContext' in payload && payload.taskContext !== null && typeof payload.taskContext === 'object' &&
+        'subscriptionType' in payload.taskContext && payload.taskContext.subscriptionType === 'infoflow.interaction.submit') {
+        await Reflect.get(dispatcher, 'dispatch').call(dispatcher, 'infoflow.card.submit', payload)
+        return
+      }
+      await dispatchFrame.call(dispatcher, payload, headers)
+    })
+  }
 }
 
 export const createInfoflowSocket = (options: WSClientOptions, signal: AbortSignal): WSClient => {

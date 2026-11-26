@@ -17,7 +17,7 @@
 - `telegramAdapter.ts`：Bot API 长轮询、明确提及校验、inline keyboard 身份和卡片 ID 验证、PNG 文件发送和原消息编辑。固定 HTTPS API，不跟随重定向；请求有超时和停止信号，Token 从不进入日志。启动检查 getMe 身份与已有 webhook，不覆盖其他接收配置。只有处理完一条更新才推进 offset；重启积压消息仍由核心时间窗口和持久化凭据过滤。网络故障延迟重试接收；发送没有幂等键，不自动重试可能已经成功的发送。
 - `infoflowSocket.ts`：为固定版本 SDK 的 EventDispatcher 补实例级 Node error listener，避免其第二次 error 分发造成未处理异常；不修改全局原型。用真实 SDK 回归该路径。每次建连设置 30 秒总期限并响应停止信号，迟到连接再次关闭。已连接后的端点重连失败由五秒状态检查补充重试，停用清理检查器。
 - `infoflowAdapter.ts`：使用 `@core-workspace/infoflow-sdk-nodejs` 0.1.7 的 Client/WSClient。Agent ID 用于消息发送，App Key 作为 SDK appId 用于鉴权。屏蔽 SDK 原始日志，仅将警告/错误转换为固定诊断类别；连接入口和所有回调检查停止状态，SDK 迟到连接完成后再次 disconnect。发送队列停止后拒绝新任务；已开始的 SDK 请求最多等待其超时，不保证撤回网络中已发出的请求。
-- 如流私聊使用 FromUserId（兼容 fromUserId）作为授权身份、conversationId 和全部回复的收件人，FromUserName 仅是显示名，不参与路由或去重；拒绝含竖线的账号以避免 SDK 多收件人语义。群聊仅接受 MESSAGE_RECEIVE、当前 agentid 和明确 AT robotid，不处理全量转发；私聊缺少 MsgId 时以 accountId、发送者、回复目标、创建时间和正文的 SHA-256 作为保守去重 ID，同秒同文可能合并，哈希不保存正文。大整数消息 ID 必须以字符串保持精度，不接受不安全的数值 ID。选择列表输出 `/select <令牌>`，适配器将其规范化为 actionToken，仍由核心验证原用户/聊天和一次性消费，不绕过授权。
+- 如流私聊使用 FromUserId（兼容 fromUserId）作为授权身份、conversationId 和全部回复的收件人，FromUserName 仅是显示名，不参与路由或去重；拒绝含竖线的账号以避免 SDK 多收件人语义。群聊仅接受 MESSAGE_RECEIVE、当前 agentid 和明确 AT robotid，不处理全量转发；私聊缺少 MsgId 时以 accountId、发送者、回复目标、创建时间和正文的 SHA-256 作为保守去重 ID，同秒同文可能合并，哈希不保存正文。大整数消息 ID 必须以字符串保持精度，不接受不安全的数值 ID。终端选择使用可点击轻交互卡，详见下节；旧 `/select <令牌>` 输入仍可规范化为 actionToken，统一由核心验证原用户/聊天和一次性消费，不绕过授权。
 - `adapterUtils.ts`：新适配器的发送队列、分段和 PNG 校验。Telegram 最小发送间隔一秒；如流私聊半秒，群消息发送后保留 3.1 秒间隔作为兼容旧接入的保守策略；新机器人平台限额与接口边界见下节。队列停止取消等待。图片发送排队后重新检查绑定授权；如流 PNG 上限小于 1 MiB，Telegram PNG 上限 8 MiB。
 - 如流通过 `infoflowScreen.ts` 实现 `sendScreen`，持续重绘以轻交互卡主动替换同一卡片，复用输出订阅约 3 秒的刷新节流，不再等待 4 秒静止。`GatewayScreenSender` 接收可选的发送有效性检查，排队及取得令牌后复核绑定和输出代次，停止时中止请求。Telegram sendScreen 将长屏幕截断到消息长度限制，编辑失败不回退为新消息。
 
@@ -44,36 +44,39 @@
 
 ### 当前实现及待接入部分
 
-现有实现使用公开 SDK 的 `api.im.baidu.com` REST 与长连接入口，已核对 SDK 的 MD5 Secret 和 `Bearer-` 请求头行为与上述鉴权描述一致。SDK 长连接收消息与文档的 HTTP 回调收消息不是同一部署方式；没有证据表明卡片回调能直接进入现有长连接处理器。
+现有实现使用公开 SDK 的 `api.im.baidu.com` REST 与长连接入口，已核对 SDK 的 MD5 Secret 和 `Bearer-` 请求头行为与上述鉴权描述一致。SDK 长连接收消息与文档的 HTTP 回调收消息不是同一部署方式。已实现长连接内的轻交互卡回调解析；平台是否实际向当前机器人长连接投递该回调仍需真实账号验证，不能用普通消息连接成功代替此项验收。
 
-终端屏幕的轻交互卡发送及主动更新已实现。普通追加输出、终端选择列表和图片仍用既有发送方式；按钮回调未接入，显示终端输出不要求配置按钮回调。`caller_name` 固定为 `aiopsterm_terminal_output`，每轮交互生成随机 card_id，连续刷新复用它；新交互另起卡片，避免新内容只出现在聊天上方的旧卡。接收方仍来自已授权绑定的私聊 UUAP 或群 ID，禁止跨账户、租户、接收方、聊天类型或用户复用卡片。
+终端屏幕的轻交互卡发送及主动更新已实现。普通追加输出和图片仍用既有发送方式；终端选择使用独立的按钮卡片，见下节。屏幕卡片只展示内容，不依赖按钮回调。`caller_name` 固定为 `aiopsterm_terminal_output`，每轮交互生成随机 card_id，连续刷新复用它；新交互另起卡片，避免新内容只出现在聊天上方的旧卡。接收方仍来自已授权绑定的私聊 UUAP 或群 ID，禁止跨账户、租户、接收方、聊天类型或用户复用卡片。
 
-渲染请求共用适配器串行队列和原私聊 500 ms、群聊 3.1 s 发送间隔；从 SDK 取得 token 后，以 fetch 调用配置域名对应的渲染地址。请求超时 15 秒，禁止跟随重定向，不自动重试，不在失败后降级为新增消息。响应检查成功字段及 caller、receiver、card_id 的对应关系，记录 created 和 revision；服务端因历史状态失效重建卡片时接受其结果，不再补发。SDK 的 HTTP 客户端拼接其自身基址，不能直接传入另一个完整地址，因此这里只复用 TokenManager。网络、响应或权限错误停止当前输出订阅，用 `/status` 或重新绑定恢复。
+渲染请求共用适配器串行队列和原私聊 500 ms、群聊 3.1 s 发送间隔；从 SDK 取得 token 后，以 fetch 调用配置域名对应的渲染地址。请求超时 15 秒，禁止跟随重定向，不自动重试，不在失败后降级为新增消息。响应检查成功字段及 caller、receiver、card_id 的对应关系，记录 created 和 revision；兼容网关在文档响应外包裹 `{code:"ok",data:...}`，内层仍必须有 `errcode=0` 及全部成功标志，不把仅有外层 ok 当作发卡成功；服务端因历史状态失效重建卡片时接受其结果，不再补发。SDK 的 HTTP 客户端拼接其自身基址，不能直接传入另一个完整地址，因此这里只复用 TokenManager。网络、响应或权限错误停止当前输出订阅，用 `/status` 或重新绑定恢复。
 
 适配器在内存中维护最多 256 张卡片，每张保留最近 64 次 card_instance_id、请求状态及 created/revision；不保存终端正文、token 或平台内部定位字段。停止清理记录，重启不恢复旧卡；已被缓存淘汰的旧 ID 拒绝更新，不静默换卡。排队中的过时屏幕在发送前取消；已经到达平台的请求不能保证撤回。
 
-`tests/im-gateway-infoflow-screen-backend.test.ts` 覆盖单聊/群聊、稳定卡片身份与不同请求实例、静态 Markdown 输出、串行更新、成功字段校验、服务端重建、网络/HTTP/JSON/token 失败不重试、取消和超时。`tests/im-gateway-output-backend.test.ts` 覆盖连续重绘合并、交互后新卡及停止/权限撤销/输出代次变化的发送失效检查。原 `tests/im-gateway-infoflow-backend.test.ts` 保留普通发送、文本选择和图片回归。按钮交互及回调验签、防重放仍未实现；真实平台的可达性、权限及渲染效果需另行联调，单元测试不代表在线验收通过。
+`tests/im-gateway-infoflow-screen-backend.test.ts` 覆盖单聊/群聊、稳定卡片身份与不同请求实例、静态 Markdown 输出、串行更新、成功字段校验、服务端重建、网络/HTTP/JSON/token 失败不重试、取消和超时。`tests/im-gateway-output-backend.test.ts` 覆盖连续重绘合并、交互后新卡及停止/权限撤销/输出代次变化的发送失效检查。`tests/im-gateway-infoflow-backend.test.ts` 保留普通发送、旧选择命令和图片回归。真实平台的可达性、权限及渲染效果需另行联调，单元测试不代表在线验收通过。
 
-### 终端选择卡片需求（未实现）
+### 终端选择卡片
 
-已确认需要让如流的 `/sessions` 和 `/new` 使用可点击的轻交互卡，完成选择终端、新建、翻页及绑定，免去复制 `/select` 令牌。现有版本仍发送文字列表；屏幕卡片的主动更新能力不代表已接入按钮回调。
+`/sessions` 和 `/new` 使用 `general_form` 轻交互卡。每页最多 3 个终端或主机项，加上上一页、下一页及新建/已打开终端入口，总计不超过 6 个按钮。空列表仍保留切换入口。飞书和 Telegram 保持每页 8 项。按钮 `event_key` 仅携带核心生成的随机一次性令牌，不携带 sessionId 或可执行命令。
 
-接入前还需平台文档中的按钮回调 JSON、点击者和原聊天身份、事件投递方式及确认响应约定。当前使用的 SDK 0.1.7 未提供专门的轻交互卡事件契约；它支持普通消息及群系统事件分发，不能由此推定轻交互卡回调会经长连接投递。如果平台只支持 HTTP，还需确认验签协议和可达的回调部署方式，现有桌面网关没有 HTTP 回调入口。
+选择卡片的 `caller_name` 固定为 `aiopsterm_terminal_choices`，与输出卡隔离；初次发送分配随机 `card_id`，翻页和选择结果复用原卡身份，通过再次渲染主动更新。每次渲染生成新的 `card_instance_id` 和 `caller.request_id`。绑定成功后显示结果并清除按钮。渲染复用 `infoflowCardRender.ts` 的串行队列调用、成功检查和错误策略，不会根据回调响应体更新卡片。
 
-验收边界：
+按用户提供的《卡片回调事件》正文解析：外层 `EventType=TRIGGER`、`MsgType=text`、`agentId`、`MsgId`、`CreateTime` 和毫秒 `Time`；嵌套 `taskContext.subscriptionType=infoflow.interaction.submit`、`cardInstanceId`、`userId`、`submit.eventKey`。可选 `cardId`、`caller.callerName/requestId`、`receiver`、`groupId` 若存在必须与保存的发卡记录一致。请求为 snake_case，回调嵌套字段为 camelCase；未知字段和组件提交值忽略，选择流程不接收表单中的命令。
 
-- 终端名称与主机直接作为可点击项；空列表、新建和前后翻页可用。每张轻交互卡最多 6 个按钮，终端项和导航项合计不得超限，不能截掉剩余终端或改变飞书现有分页。
-- 点击关联核心保存的随机一次性选择，核对原用户、聊天、应用及卡片归属，再重新检查主机授权和终端会话。不能把回调中的 sessionId 或命令直接交给终端执行。
-- 保留十分钟过期、重启失效和重复点击至多执行一次的规则；终端重排或改名不改变原按钮目标；新建失败不改变旧绑定。
-- 需要改变卡片状态时再次调用渲染接口，同一卡片串行更新；接收确认本身不改变卡片。发送、回调拒绝和更新失败应可定位，不记录令牌、正文或凭据。
+回调仅接收自本应用已认证的 SDK WebSocket，不提供公共 HTTP 接收入口。`userId` 不能单独作为认证依据：先关联本地成功发卡记录中的应用、用户和聊天，再检查实例、按钮和可选归属字段。SDK 0.1.7 会优先把含顶层 `groupid` 的报文当作群系统事件；实例级兼容层在该分流前识别上述精确回调类型，交给单个业务处理器，其他事件仍走原 SDK 路径。仅包装当前连接实例，不修改 SDK 全局原型。
 
-用例审计：`tests/im-gateway-core-backend.test.ts` 已覆盖一次性选择、十分钟过期、跨用户/聊天拒绝、撤权、重排/改名、翻页、重启失效及新建失败；现有如流适配器用例验证的仍是文字 `/select`。待回调协议确认后，需增加真实协议到核心绑定的测试，以及按钮数量边界、回调身份/来源验证、重复投递、过期和卡片更新失败用例，不能把当前文字选择测试视为卡片点击已验收。
+回调 `MsgId + Time` 的哈希作为核心持久化收件去重键；完成持久化/入队后返回处理器，不等待终端操作完成。时间必须在当前时间前 5 分钟、后 1 分钟以内。每个卡面只接受一次提交，后续重复投递或再次点击不重复执行；旧卡面、未知或失败的请求实例拒绝。核心继续检查十分钟选择有效期、原用户/聊天、当前授权及精确终端会话；新建失败保留旧绑定。接收持久化失败允许同一提交再次进入处理器，但 SDK 不保证平台会重投，仍应先检查终端实际状态。
+
+选择卡缓存独立于输出卡，最多 256 张，每张保存最近 64 次请求及状态；停止清空，重启后旧卡失效，需要重新发送 `/sessions`。发送或更新失败不自动重试，因为平台可能已部分处理；仅尝试普通文字告知查看日志，更新失败还提示先用 `/binding` 或桌面确认操作结果，避免重复新建。错误不回退成文字令牌列表。
+
+文档描述的 HTTP 投递需要快速返回 HTTP 200（可附 `{ "code": 0, "message": "success" }`），响应不生成下一张卡。当前未实现 HTTP 回调部署、验签或桥接；如果平台只向 HTTP 地址投递此类事件，需先确认对应认证和部署契约。参考包使用另一套 `dynamicCard` 与 `interactive_msg_card_event` 协议，不能混用为轻交互卡回调。参考代码仅供协议核对，不导入、复制或打包。
+
+用例对应：`tests/im-gateway-infoflow-choices-backend.test.ts` 覆盖私聊/群聊发卡、6 按钮边界、归属拒绝、未知字段、重复/过时/失败实例、原卡更新及停止；`tests/im-gateway-infoflow-transport-backend.test.ts` 用真实 SDK 二进制帧解析和临时持久化状态验证私聊、群聊及额外 groupid 的回调到绑定、原卡刷新和去重，网络仍模拟；`tests/im-gateway-core-backend.test.ts` 验证完整分页、十分钟过期、撤权、跨用户/聊天拒绝、终端重排/改名、新建失败和重启失效。卡片渲染失败提示由适配器测试覆盖。真实平台按钮投递仍需用户侧联调。
 
 ## 身份、命令和并发边界
 
 绑定键由 provider、accountId、tenantId、conversationId、senderId 的 JSON 数组 SHA-256 构成。每次操作重新列出终端并检查主机资产授权、连接状态和原 sessionId/panelId；主机重连不能自动继承旧绑定。本地终端默认不授权。`allowedAssetIds` 含保留值 `all` 时允许本机和全部保存的 SSH 资产，包括后来新增的资产；用户和群聊权限仍是精确白名单，`*` 无特殊语义。
 
-单聊检查用户允许列表；群聊还要检查聊天允许列表及当前机器人的精确 @。仅精确匹配网关内置斜杠命令；`/model` 等非内置命令连同命令名、参数和首尾空格按普通输入转发，不降级为帮助或只发送参数。普通聊天和非内置斜杠命令在已绑定后输入终端并回车，未绑定时提示选择卡片，仍执行授权、去重、控制字符及延迟提交检查。与网关重名的终端命令使用 `/run` 显式转发，如 `/run /help`。`/sessions` 和 `/new` 卡片每页 8 项，以名称和主机展示。新建调用已有桌面本机/SSH 流程，不调用 LLM。`/run` 表示写入并回车，不跟踪退出码或声明完成。`/key` 复用 `src/shared/terminalKeys.ts` 与 Control Socket 共用的纯按键映射，解析 Ctrl/Alt/Shift 修饰键（空格、加号或连字符分隔，大小写及顺序无关）后写入精确绑定，不额外回车；拒绝原文控制字符、未知键名、多键序列，仍经过身份/资产/会话检查、消息去重与终端锁。导航键和功能键使用 xterm 修饰参数；Ctrl+Alt 字符保留 ESC 加控制字符的兼容形式，Ctrl+Shift 字符以 CSI-u 保留 Shift 位，不降级成中断字符。此入口不模拟桌面键盘事件或系统快捷键，不协商/修改目标程序的键盘模式，扩展键需要接收程序支持。编码参考 [xterm 控制序列](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) 与 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#key-codes)。`/binding` 和 `/status` 共用绑定查询；`/interrupt` 是固定 Ctrl+C；普通消息多行和制表符用 bracketed paste；拒绝其余控制字符。`/run`、`/send` 保持单行语义。入站文字长度规则见[使用说明](../usage/im-gateway.md)。
+单聊检查用户允许列表；群聊还要检查聊天允许列表及当前机器人的精确 @。仅精确匹配网关内置斜杠命令；`/model` 等非内置命令连同命令名、参数和首尾空格按普通输入转发，不降级为帮助或只发送参数。普通聊天和非内置斜杠命令在已绑定后输入终端并回车，未绑定时提示选择卡片，仍执行授权、去重、控制字符及延迟提交检查。与网关重名的终端命令使用 `/run` 显式转发，如 `/run /help`。`/sessions` 和 `/new` 卡片以名称和主机展示；默认每页 8 项，如流每页 3 项以适配 6 个按钮的上限。新建调用已有桌面本机/SSH 流程，不调用 LLM。`/run` 表示写入并回车，不跟踪退出码或声明完成。`/key` 复用 `src/shared/terminalKeys.ts` 与 Control Socket 共用的纯按键映射，解析 Ctrl/Alt/Shift 修饰键（空格、加号或连字符分隔，大小写及顺序无关）后写入精确绑定，不额外回车；拒绝原文控制字符、未知键名、多键序列，仍经过身份/资产/会话检查、消息去重与终端锁。导航键和功能键使用 xterm 修饰参数；Ctrl+Alt 字符保留 ESC 加控制字符的兼容形式，Ctrl+Shift 字符以 CSI-u 保留 Shift 位，不降级成中断字符。此入口不模拟桌面键盘事件或系统快捷键，不协商/修改目标程序的键盘模式，扩展键需要接收程序支持。编码参考 [xterm 控制序列](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) 与 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#key-codes)。`/binding` 和 `/status` 共用绑定查询；`/interrupt` 是固定 Ctrl+C；普通消息多行和制表符用 bracketed paste；拒绝其余控制字符。`/run`、`/send` 保持单行语义。入站文字长度规则见[使用说明](../usage/im-gateway.md)。
 
 普通消息和 `/run` 将文字与提交分两次写入：文字写入成功后等待 200 ms，再独立发送一次 CR，避免 Codex 等交互程序将同批回车识别为粘贴换行。多行 bracketed paste 在第一次写入内闭合。等待期间持续持有终端锁，提交前重新检查网关启用状态、用户与资产权限、绑定及连接；失效时保留已输入文字但不回车。任一写入失败都不自动重试。`/send`、`/key`、`/interrupt` 不经过延迟提交路径。该行为由共享网关核心负责，适用于各 IM 渠道；正在运行的旧进程需更新并重启后生效。
 
@@ -105,17 +108,18 @@
 
 如流 SDK 在处理器异常后仍可能确认投递；本地持久化失败时网关拒绝操作并显示 `IM_GATEWAY_INFOFLOW_RECEIVE_FAILED`，不能保证平台重投。应先检查终端，再发送新消息，不能自动重放输入。
 
-SDK 原始日志关闭，避免请求对象、token 和消息正文进入日志。如流使用单个 `*` 订阅接收 SDK 事件，连接事件不计为消息；底层收包通过固定 SDK 日志入口累计帧数，DATA 帧记录 `data_frame`；心跳回调单独计数，连接成功及每 30 秒记录 `transport_summary`，停止或首次连接失败时清理定时器。计数只描述已观察到的流量，不作为连接存活或自动重连判据。消息事件在规范化前记录 `im.gateway.received`，拒绝时记录 `normalize_ignored` 固定原因。SDK 在分发前的警告/错误映射到 `sdk_warning/sdk_failed`；`infoflowDiagnostics.ts` 按已核对的 SDK 日志入口提取固定阶段、网络错误码白名单、HTTP 状态和数字平台错误码；业务错误兼容顶层 errcode、data.errcode 及 SDK 抛出的固定格式数字 errcode，忽略原始文本及其余参数。长连接入口响应与 REST/卡片请求分别记录失败阶段，禁止输出 SDK 原始参数。Manager 记录 `configured/connection/start_failed`，并通过 revision 阻止旧适配器回调污染日志。核心在身份字段验证后记录授权、时间、去重、队列容量的 `ignored` 原因，保留 `accepted/replied/operation_failed/reply_failed/output_failed` 的必要标识和操作名。诊断不改变授权、去重或消息执行规则，消息回执不回显原始异常。用户操作和日志解释集中见[IM 网关排障](../usage/im-gateway.md#如流已连接但没有回复)。
+SDK 原始日志关闭，避免请求对象、token 和消息正文进入日志。如流使用单个 `*` 订阅接收 SDK 事件，连接事件不计为消息；底层收包通过固定 SDK 日志入口累计帧数，DATA 帧记录 `data_frame`；心跳回调单独计数，连接成功及每 30 秒记录 `transport_summary`，停止或首次连接失败时清理定时器。计数只描述已观察到的流量，不作为连接存活或自动重连判据。消息事件在规范化前记录 `im.gateway.received`，拒绝时记录 `normalize_ignored` 固定原因。SDK 在分发前的警告/错误映射到 `sdk_warning/sdk_failed`；`infoflowDiagnostics.ts` 按已核对的 SDK 日志入口提取固定阶段、网络错误码白名单、HTTP 状态和数字平台错误码；业务错误兼容顶层 errcode、data.errcode 及 SDK 抛出的固定格式数字 errcode，忽略原始文本及其余参数。长连接入口响应与 REST/卡片请求分别记录失败阶段，禁止输出 SDK 原始参数。Manager 记录 `configured/connection/start_failed`，并通过 revision 阻止旧适配器回调污染日志。核心在身份字段验证后记录授权、时间、去重、队列容量的 `ignored` 原因，保留 `accepted/replied/operation_failed/reply_failed/output_failed` 的必要标识和操作名。诊断不改变授权、去重或消息执行规则，消息回执不回显原始异常。卡片请求开始记录 `card_render_started`，成功记录 `card_rendered`，包含本地生成的卡片/请求 ID、created、revision 和耗时；响应拒绝记录固定字段名组成的 `failedChecks`、布尔成功标志状态及安全数字错误码，不输出响应原文。用户操作和日志解释集中见[IM 网关排障](../usage/im-gateway.md#如流已连接但没有回复)。
 
 ## 验证
 
-核心测试使用真实临时状态文件；终端端口测试验证精确会话寻址；适配器测试使用模拟 SDK，不会向真实聊天发送消息。
+核心测试使用真实临时状态文件；终端端口测试验证精确会话寻址；适配器测试包含模拟 SDK 和真实 SDK 帧解析，网络请求均模拟，不会向真实聊天发送消息。
 
 | 测试文件 | 验收边界 |
 | --- | --- |
 | `tests/terminal-keys-backend.test.ts` | 单键/双键/三键精确编码、修饰键顺序/分隔符、Ctrl+Shift 不降级成 Ctrl、无效组合拒绝 |
 | `tests/im-gateway-core-backend.test.ts` | 用户/群/主机权限、绑定隔离、断线失效、跨重启去重、队列、限流、停用、损坏/不可写状态、输入与输出边界、/binding 与 /status 查询、断开/关闭/替换会话及写入期间断开的明确回执、控制按键精确字节/不追加回车/无效键/权限/去重、all、卡片翻页/隔离/一次性选择、新建自动绑定、普通消息输入 |
 | `tests/im-gateway-telegram-backend.test.ts`、`tests/im-gateway-infoflow-backend.test.ts` | 平台事件与身份校验、明确提及、选择命令/按钮、图片有效性与撤权、长消息、编辑失败、SDK 日志脱敏、DNS/鉴权/HTTP 失败阶段、接收与过滤原因、握手超时和停止后迟到回调 |
+| `tests/im-gateway-infoflow-choices-backend.test.ts`、`tests/im-gateway-infoflow-transport-backend.test.ts` | 轻交互卡发送、原卡刷新、6 按钮上限、回调字段及归属验证、重复/过时拒绝、真实 SDK 帧到持久化绑定及生命周期 |
 | `tests/im-gateway-platforms-backend.test.ts` | 真实 SDK 错误分发兼容保护、平台事件到核心绑定/输入去重/控制键/断开拒绝写入 |
 | `tests/im-gateway-manager-backend.test.ts` | 默认关闭、加密、换账号/适配器、权限校验、生命周期和迟到回调、停止后不再启动 |
 | `tests/im-gateway-terminal-backend.test.ts` | 写入精确 sessionId、面板复用时拒绝读屏、控制接口异常、本机/SSH 新建与失败保留 tab |

@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Client, FrameCodec, WSClient } from '@core-workspace/infoflow-sdk-nodejs'
+import { Client, FrameCodec, TokenManager, WSClient } from '@core-workspace/infoflow-sdk-nodejs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { GatewayCore } from '../src/main/backend/imGateway/gatewayCore'
+import { GatewayStateStore, gatewayConversationKey } from '../src/main/backend/imGateway/gatewayState'
 import { createInfoflowAdapter } from '../src/main/backend/imGateway/infoflowAdapter'
 import { configureRuntimeLog, writeRuntimeLog } from '../src/main/backend/app/runtimeLog'
 import { InfoflowDiagnosticLogger, infoflowFailureFields } from '../src/main/backend/imGateway/infoflowDiagnostics'
@@ -16,7 +21,7 @@ const deliver = async (payload: Record<string, unknown>, method = 1, headers: { 
   await Reflect.get(socket, 'handleMessage').call(socket, codec.encode(frame))
 }
 beforeEach(async () => {
-  vi.useFakeTimers(); diagnostic.mockClear(); receive.mockClear()
+  vi.useFakeTimers(); diagnostic.mockClear(); receive.mockReset(); receive.mockResolvedValue(undefined)
   // Only replace the network handshake. Frame decoding, dispatch and normalization are real SDK code.
   vi.spyOn(WSClient.prototype, 'connect').mockImplementation(async function (this: WSClient) {
     socket = this
@@ -42,6 +47,45 @@ describe('Infoflow real SDK frame diagnostics', () => {
     expect(infoflowFailureFields(error)).toEqual({ platformCode: 40070 })
     expect(diagnostic).toHaveBeenCalledWith('sdk_failed', expect.objectContaining({ platformCode: 40070 }))
     expect(JSON.stringify(diagnostic.mock.calls)).not.toMatch(/private reason|private token|private secret|private body/)
+  })
+  it.each(['private', 'group', 'group-envelope'])('routes documented %s card callbacks through real SDK frames, durable core binding and original-card updates', async mode => {
+    const directory = mkdtempSync(join(tmpdir(), 'infoflow-choices-'))
+    const state = new GatewayStateStore(join(directory, 'state.json'))
+    vi.spyOn(TokenManager.prototype, 'getAccessToken').mockResolvedValue('at_test')
+    const bodies: any[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(init!.body as string); bodies.push(body)
+      return new Response(JSON.stringify({ errcode: 0, data: { ok: true, recognized: true, updated: true, created: bodies.length === 1,
+        caller: body.caller, receiver: body.receiver, card_info: { card_id: body.card_id, revision: bodies.length } } }))
+    })
+    const core = new GatewayCore({ state, policy: () => ({ allowedUserIds: ['user-id'], allowedGroupIds: ['44'], allowedAssetIds: ['all'], allowLocalTerminal: true }),
+      terminal: { list: async () => [{ panelId: 'panel', sessionId: 'session', title: 'Terminal', kind: 'local', connected: true, active: true }],
+        write: vi.fn(), read: async () => '' }, choicePageSize: adapter.choicePageSize, reply: adapter.reply, audit: vi.fn() })
+    receive.mockImplementation(message => core.receive(message))
+    try {
+      await deliver(mode === 'private' ? { ...raw(), Content: '/sessions' } : { agentid: 99, groupid: 44, eventtype: 'MESSAGE_RECEIVE', message: {
+        header: { msgtype: 'mixed', fromuserid: 'user-id', messageid: '20', servertime: Date.now() }, body: [{ type: 'AT', robotid: 99 }, { type: 'TEXT', content: '/sessions' }] } })
+      await core.drain()
+      const initial = bodies[0]
+      expect(initial.card.buttons[0].text).toContain('Terminal')
+      const event = { EventType: 'TRIGGER', MsgType: 'text', agentId: '99', MsgId: 'interaction', CreateTime: String(Math.floor(Date.now() / 1000)), Time: Date.now(),
+        ...(mode === 'group-envelope' ? { groupid: 44 } : {}),
+        taskContext: { subscriptionType: 'infoflow.interaction.submit', cardInstanceId: initial.card_instance_id, cardId: initial.card_id,
+          userId: 'user-id', ...(mode !== 'private' ? { groupId: '44' } : {}), receiver: initial.receiver,
+          caller: { callerName: initial.caller.caller_name, requestId: initial.caller.request_id }, submit: { eventKey: initial.card.buttons[0].event_key } } }
+      await deliver(event)
+      const click = receive.mock.calls.at(-1)![0]
+      expect(click.actionToken).toBe(initial.card.buttons[0].event_key)
+      expect(Object.keys(JSON.parse(readFileSync(join(directory, 'state.json'), 'utf8')).receipts)).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(3100); await core.drain()
+      expect(state.binding(gatewayConversationKey(click))).toEqual({ panelId: 'panel', sessionId: 'session' })
+      expect(bodies).toHaveLength(2)
+      expect(bodies[1]).toMatchObject({ card_id: initial.card_id, card: { buttons: [] } })
+      expect(bodies[1].card.components[0].text).toContain('已绑定 Terminal')
+      expect(bodies[1].card_instance_id).not.toBe(initial.card_instance_id)
+      await deliver(event); await core.drain()
+      expect(bodies).toHaveLength(2)
+    } finally { core.stop(); await core.drain(); rmSync(directory, { recursive: true, force: true }) }
   })
   it('reports idle connection summaries and stops the timer on shutdown', async () => {
     expect(diagnostic).toHaveBeenCalledWith('transport_summary', expect.objectContaining({ state: 'connected', framesReceived: 0, eventsReceived: 0 }))

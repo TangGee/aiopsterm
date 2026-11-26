@@ -188,12 +188,9 @@ describe('Infoflow gateway', () => {
     adapter.stop(); await sdk.handlers.get('*')!(event(direct()))
     expect(f.receive).toHaveBeenCalledOnce()
   })
-  it('sends text selections and bounded private PNGs, and reports invalid images', async () => {
+  it('sends bounded private PNGs and reports invalid images', async () => {
     await fixture()
     const message = normalizeInfoflowMessage(event(direct()), '99')!
-    const token = 'a'.repeat(36)
-    await adapter.reply(message, { title: 'Select', text: 'Choose', buttons: [{ label: 'Local', token }] })
-    expect(sdk.user).toHaveBeenCalledWith('user-id', expect.stringContaining(`/select ${token}`))
     const image = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
     const pending = adapter.reply(message, { image, valid: async () => true })
     await vi.advanceTimersByTimeAsync(500); await pending
@@ -206,6 +203,18 @@ describe('Infoflow gateway', () => {
     await fixture()
     await adapter.reply(normalizeInfoflowMessage(event(direct()), '99')!, { image: 'not needed', valid: async () => false })
     expect(sdk.user).not.toHaveBeenCalled()
+  })
+  it('reports card failure through text without retrying the render or falling back to a token list', async () => {
+    await fixture()
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ errcode: 40000 })))
+    try {
+      const pending = adapter.reply(normalizeInfoflowMessage(event(direct()), '99')!, { title: 'Select', text: 'Choose', buttons: [{ label: 'Host', token: 'a'.repeat(36) }] }).catch(error => error)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(await pending).toBeInstanceOf(Error)
+      expect(request).toHaveBeenCalledOnce()
+      expect(sdk.user).toHaveBeenCalledWith('user-id', expect.stringContaining('卡片发送失败'))
+      expect(JSON.stringify(sdk.user.mock.calls)).not.toContain('/select')
+    } finally { request.mockRestore() }
   })
   it('closes a connection that finishes after stop and ignores late connection events', async () => {
     const f = await fixture()

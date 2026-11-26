@@ -50,6 +50,7 @@ export type GatewayTerminalPort = {
 }
 export type GatewayAdapter = {
   screenQuietMs?: number
+  choicePageSize?: number
   start: (receive: (message: GatewayMessage) => Promise<void>) => Promise<void>
   stop: () => void
   send?: (message: GatewayMessage, text: string) => Promise<void>

@@ -355,6 +355,27 @@ describe('IM gateway core', () => {
     expect(fields).not.toContain('renamed project')
   })
 
+  it('uses a three-entry page for six-button adapters without losing terminals or navigation', async () => {
+    core.stop()
+    core = new GatewayCore({ policy: () => policy, state, terminal: port, now: () => now, choicePageSize: 3,
+      reply: async (_message, reply) => { replies.push(reply) }, audit: vi.fn() })
+    terminals = Array.from({ length: 8 }, (_, index) => ({ ...terminals[0], sessionId: `session-${index}`, title: `Host ${index}` }))
+    await receive('/sessions')
+    const seen: string[] = []
+    for (let page = 0; page < 3; page++) {
+      const card = replies.at(-1) as GatewayCard
+      expect(card.buttons.length).toBeLessThanOrEqual(6)
+      seen.push(...card.buttons.filter(button => button.label.startsWith('Host')).map(button => button.label))
+      expect(card.buttons.some(button => button.label === '新建终端')).toBe(true)
+      expect(card.buttons.some(button => button.label === '上一页')).toBe(page > 0)
+      const next = card.buttons.find(button => button.label === '下一页')
+      if (page < 2) { expect(next).toBeDefined(); await receive('', { actionToken: next!.token }) }
+      else expect(next).toBeUndefined()
+    }
+    expect(seen).toEqual(terminals.map(item => `${item.title} (Local)`))
+    await receive('', { actionToken: (replies.at(-1) as GatewayCard).buttons.find(button => button.label === '上一页')!.token })
+    expect((replies.at(-1) as GatewayCard).text).toContain('第 2 页')
+  })
   it('paginates choices and rejects stale or cross-conversation cards', async () => {
     terminals = Array.from({ length: 10 }, (_, index) => ({ ...terminals[0], sessionId: `s-${index}`, title: `Host ${index}` }))
     await receive('/sessions')

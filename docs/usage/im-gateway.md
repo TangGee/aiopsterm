@@ -2,11 +2,11 @@
 
 设置字段与首次对话流程见 [设置页帮助](settings/zh-CN/im-gateway.md)（[English](settings/en-US/im-gateway.md)），也可在 **设置 > IM 网关** 点击标题旁的问号，在应用内阅读。本文集中维护完整业务规则与排障说明。
 
-IM 网关把飞书、Telegram 和百度如流消息接到 aiopsterm 终端，支持选择已有终端和新建本机、SSH 终端。飞书与如流使用长连接，Telegram 使用长轮询，不需要公网回调地址。入口是 **设置 > IM 网关**，默认关闭。桌面应用和目标终端必须保持运行；关闭窗口后终端不可用时，网关不能独立执行命令。
+IM 网关把飞书、Telegram 和百度如流消息接到 aiopsterm 终端，支持选择已有终端和新建本机、SSH 终端。飞书与如流使用长连接，Telegram 使用长轮询；当前接入不部署公网回调地址。如流轻交互卡按钮的长连接投递仍需平台联调确认，见[平台配置指南](im-platforms.md)。入口是 **设置 > IM 网关**，默认关闭。桌面应用和目标终端必须保持运行；关闭窗口后终端不可用时，网关不能独立执行命令。
 
 绑定后普通聊天直接写入所选终端并回车，终端输出自动发回该聊天。网关本身不调用大模型；如果终端正在运行 Codex 等交互程序，消息就输入该程序。当前一次配置一个平台和机器人；切换平台会停止旧渠道。Telegram 和如流的创建步骤、身份字段及能力差异见 [平台配置指南](im-platforms.md)。技术边界见 [IM 网关架构](../technical/im-gateway.md)。
 
-通用命令适用于三个平台。飞书和 Telegram 使用选择按钮，如流使用列表里的 `/select <令牌>`；如流的重绘输出主动刷新同一张轻交互卡，Telegram 重绘编辑同一消息。截图在 Telegram 以 PNG 文件发送，如流图片要求小于 1 MiB。
+通用命令适用于三个平台。三个平台均使用选择按钮，如流每页最多 3 项；如流的重绘输出主动刷新同一张轻交互卡，Telegram 重绘编辑同一消息。截图在 Telegram 以 PNG 文件发送，如流图片要求小于 1 MiB。
 
 ## 配置飞书
 
@@ -110,6 +110,11 @@ App Secret 使用操作系统凭据加密保存，不返回设置页、不进入
 | 日志事件 | 含义与检查方向 |
 | --- | --- |
 | `configured`、`connection` | 当前平台、是否启用、Agent ID、API 域名、允许名单数量和连接状态；若连这些都没有，核对安装版本、当前应用实例及日志目录 |
+| `card_render_started`、`card_rendered` | 卡片请求已发起、平台确认渲染成功；同一卡片的 `cardId` 相同，每次 `cardInstanceId` 不同。`created:false` 表示更新，`revision` 为平台返回的版本，不能据此保证客户端已展示 |
+| `card_response_failed` | HTTP 返回了 JSON，但渲染响应不符合约定；`failedChecks` 列出缺失或不符合要求的字段，`ok/recognized/updated/created` 分别记录 true、false、missing 或 invalid。`platformCode` 为数字平台错误码，缺失时不能直接推定鉴权失败 |
+| `choice_card_rendered` | 选择卡渲染成功；`created` 表示新卡或更新，`buttons` 为按钮数量 |
+| `card_callback_received` | 收到轻交互卡回调；点击后没有此事件，应先查平台投递和 `data_frame`，不是终端执行失败 |
+| `card_callback_ignored` | 回调被拒绝；`owner_mismatch`/`agent_mismatch` 检查归属，`unknown_card_instance`/`stale_card_instance` 重新发 `/sessions`，`duplicate`/`choice_already_submitted` 为重复点击，`invalid_callback_time_or_id` 检查机器时钟 |
 | `received` | 如流 SDK 已向本地处理器交付事件；只记录私聊/群聊类型，不记录正文 |
 | `normalize_ignored` | 事件未转换为消息；`missing_sender_id`/`missing_recipient_id`/`missing_message_id` 为缺少对应标识，`agent_mismatch` 为机器人不匹配，`bot_not_mentioned` 为群聊未 @，`unsupported_*` 为不支持的事件或内容类型，`invalid_timestamp` 为时间无效 |
 | `ignored` | 已解析但未执行；`user_not_allowed` 检查日志 senderId 与允许用户 ID，`group_not_allowed` 检查群名单，`expired`/`future_timestamp` 检查机器时钟和消息时间，`duplicate` 表示重复投递，`busy` 表示队列已满 |
@@ -124,13 +129,15 @@ App Secret 使用操作系统凭据加密保存，不返回设置页、不进入
 - `networkCode: ENOTFOUND/EAI_AGAIN` 或 `dnsFailure: true`：DNS 问题；`ECONNREFUSED` 为连接拒绝，`ECONNRESET` 为连接重置，`timeout: true` 或超时错误码表示超时。
 - `httpStatus`：SDK 或请求层提供的 HTTP 状态，如 401/403/502；`platformCode` 只记录可安全解析的数字平台错误码。没有提供结构化状态的 SDK 错误仅记录阶段与固定类别，不保留原始异常、HTTP 请求体或响应正文。未知字符串错误码不原样输出。
 
-包含底层收包诊断的版本在连接成功时以及运行中每 30 秒记录 `transport_summary`，无需再次发送消息。计数从本次适配器启动累计，重新保存配置后归零；`framesReceived` 是 SDK 接收的 WebSocket 帧数，`businessFrames` 是其中 DATA 业务帧数，`controlFrames` 是控制帧数，`heartbeats` 是解析出的 pong 心跳数，`eventsReceived` 是交给业务处理器的消息/群事件数。`lastFrameAt`、`lastHeartbeatAt` 是毫秒时间戳，0 表示尚未观察到。收到业务帧会立即产生 `data_frame`，不记录帧内容。停用后不再输出定期摘要。
+包含底层收包诊断的版本在连接成功时以及运行中每 30 秒记录 `transport_summary`，无需再次发送消息。计数从本次适配器启动累计，重新保存配置后归零；`framesReceived` 是 SDK 接收的 WebSocket 帧数，`businessFrames` 是其中 DATA 业务帧数，`controlFrames` 是控制帧数，`heartbeats` 是解析出的 pong 心跳数，`eventsReceived` 是交给业务处理器的消息/群事件/卡片回调数。`lastFrameAt`、`lastHeartbeatAt` 是毫秒时间戳，0 表示尚未观察到。收到业务帧会立即产生 `data_frame`，不记录帧内容。停用后不再输出定期摘要。
 
 - `heartbeats` 增长而 `businessFrames` 一直为 0：连接收到心跳，但尚未观察到业务帧，优先核对平台事件投递、目标机器人和其他接收实例。
 - `businessFrames` 增长而 `eventsReceived` 不增长：检查 `sdk_warning/sdk_failed`；数据可能在 SDK 中被忽略（例如验证挑战、缺少消息类型）或解析失败。
 - `eventsReceived` 增长：继续按 `normalize_ignored/ignored/accepted/reply_failed` 定位。
 - 只看到 `state: connected` 但所有计数不增长，不代表连接仍健康；心跳间隔由服务端决定，短时间没有心跳不能单独证明断线。需比较连续摘要和重连日志。
 - `enabled:true` 后超过 30 秒连摘要都没有：核对是否使用包含该诊断的安装包、是否随后停用，以及进程和日志文件是否继续更新。
+
+输出卡停止更新并出现 `card_response_failed`、`card_failed`、`output_failed` 时，说明请求返回后未通过校验，当前输出订阅已停止。先保留这些日志及 `failedChecks`；问题修复后用 `/status` 或重新绑定恢复。不要不断重发终端命令，失败时平台可能已部分更新。`card_rendered` 持续出现且同一 `cardId` 的版本在增长但界面不变，则继续核查平台及如流客户端显示。
 
 如果完全找不到 `im.gateway`，先在正在使用的应用中通过“设置 > 关于 > 打开日志目录”定位 `aiopsterm-runtime.log`，同时检查 `.1`、`.2`、`.3` 轮转备份。它不是前端开发者控制台或 `electron-preview.log`；这些 info/warn 事件不依赖“调试日志”开关。在 IM 设置中“保存并应用”会再次记录 `configured`，无需等待机器人消息。若日志文件没有更新，需排查目录写入权限、磁盘空间或进程标准错误中的 `[aiopsterm runtime log] failed to write log entry`。
 

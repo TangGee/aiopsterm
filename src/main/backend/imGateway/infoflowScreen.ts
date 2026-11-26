@@ -1,6 +1,7 @@
 import { infoflowApiOrigin } from '@shared/imGatewayInfoflow'
 import { randomUUID } from 'node:crypto'
 import { infoflowFailureFields } from './infoflowDiagnostics'
+import { renderInfoflowCard } from './infoflowCardRender'
 import { AdapterQueue } from './adapterUtils'
 import type { GatewayDiagnostic, GatewayMessage, GatewayScreenSender } from './gatewayTypes'
 
@@ -19,10 +20,8 @@ export const createInfoflowScreenSender = (options: {
   token: () => Promise<string>
   request?: typeof fetch
 }): GatewayScreenSender => {
-  const renderUrl = infoflowApiOrigin(options.apiDomain) + renderPath
   const cards = new Map<string, Card>()
   options.queue.abort.signal.addEventListener('abort', () => cards.clear(), { once: true })
-  const request = options.request || fetch
   return async (message, text, previousId, valid) => options.queue.run(async () => {
     const current = async () => !options.queue.stopped && (!valid || await valid())
     if (!await current()) throw new Error('IM_GATEWAY_INFOFLOW_CARD_CANCELLED')
@@ -44,35 +43,18 @@ export const createInfoflowScreenSender = (options: {
       const token = await options.token()
       if (!await current()) throw new Error('IM_GATEWAY_INFOFLOW_CARD_CANCELLED')
       const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), match => match[0].length + 1)))
-      const receiver = { type: message.conversationType === 'group' ? 'group' : 'user', id: message.conversationId }
+      const receiver = { type: message.conversationType === 'group' ? 'group' as const : 'user' as const, id: message.conversationId }
       stage = 'card_render'
-      const response = await request(renderUrl, {
-        method: 'POST', redirect: 'error',
-        headers: { Authorization: `Bearer-${token}`, 'Content-Type': 'application/json; charset=utf-8' },
-        signal: AbortSignal.any([options.queue.abort.signal, AbortSignal.timeout(15000)]),
-        body: JSON.stringify({
-          card_id: cardId, card_type: 'general_form', card_instance_id: attempt.id,
-          refresh_default_intermediate_state: false,
-          receiver, caller: { caller_name: callerName, request_id: attempt.id },
-          question: '终端输出',
-          card: { components: [{ component_id: 'terminal_screen', type: 'text', text: `${fence}\n${text}\n${fence}` }], buttons: [] }
-        })
-      })
-      if (!response.ok) {
-        options.diagnostic?.('card_request_failed', { stage, httpStatus: response.status })
-        throw new Error('IM_GATEWAY_INFOFLOW_CARD_FAILED')
-      }
-      const result = await response.json()
-      const data = result?.data
-      if (result?.errcode !== 0 || data?.ok !== true || data?.recognized !== true || data?.updated !== true ||
-        typeof data.created !== 'boolean' || data.card_info?.card_id !== cardId ||
-        data.receiver?.type !== receiver.type || data.receiver?.id !== receiver.id || data.caller?.caller_name !== callerName) {
-        options.diagnostic?.('card_response_failed', { stage, reason: 'response_contract_rejected', ...infoflowFailureFields({ errcode: result?.errcode }) })
-        throw new Error('IM_GATEWAY_INFOFLOW_CARD_FAILED')
-      }
+      const result = await renderInfoflowCard({
+        card_id: cardId, card_type: 'general_form', card_instance_id: attempt.id,
+        refresh_default_intermediate_state: false,
+        receiver, caller: { caller_name: callerName, request_id: attempt.id },
+        question: '终端输出',
+        card: { components: [{ component_id: 'terminal_screen', type: 'text', text: `${fence}\n${text}\n${fence}` }], buttons: [] }
+      }, { ...options, token, signal: options.queue.abort.signal })
       attempt.state = 'succeeded'
-      attempt.created = data.created
-      if (Number.isSafeInteger(data.card_info.revision)) attempt.revision = data.card_info.revision
+      attempt.created = result.created
+      attempt.revision = result.revision
       return cardId
     } catch (error) {
       options.diagnostic?.('card_failed', { stage, ...infoflowFailureFields(error) })

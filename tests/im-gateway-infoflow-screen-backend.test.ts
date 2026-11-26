@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { GatewayOutputRelay } from '../src/main/backend/imGateway/gatewayOutputRelay'
+import { publishTerminalOutput, subscribeTerminalOutput } from '../src/main/backend/terminal/terminalOutputEvents'
 import { AdapterQueue } from '../src/main/backend/imGateway/adapterUtils'
 import { createInfoflowScreenSender, infoflowRenderUrl } from '../src/main/backend/imGateway/infoflowScreen'
 import type { GatewayMessage, GatewayScreenSender } from '../src/main/backend/imGateway/gatewayTypes'
@@ -33,16 +35,71 @@ describe('Infoflow screen cards', () => {
     send = createInfoflowScreenSender({ queue, accountId: '99', token, request, diagnostic })
     request.mockResolvedValueOnce(new Response('private response', { status: 403 }))
     await expect(send(message, 'private screen')).rejects.toThrow('CARD_FAILED')
-    expect(diagnostic).toHaveBeenCalledWith('card_request_failed', { stage: 'card_render', httpStatus: 403 })
+    expect(diagnostic).toHaveBeenCalledWith('card_request_failed', expect.objectContaining({ stage: 'card_render', httpStatus: 403 }))
     request.mockResolvedValueOnce(new Response(JSON.stringify({ errcode: 19, errmsg: 'private response' })))
     const pending = expect(send(message, 'private screen')).rejects.toThrow('CARD_FAILED')
     await vi.advanceTimersByTimeAsync(500); await pending
-    expect(diagnostic).toHaveBeenCalledWith('card_response_failed', { stage: 'card_render', reason: 'response_contract_rejected', platformCode: 19 })
+    expect(diagnostic).toHaveBeenCalledWith('card_response_failed', expect.objectContaining({ stage: 'card_render', reason: 'response_contract_rejected', platformCode: 19, ok: 'missing', updated: 'missing' }))
     token.mockRejectedValueOnce(new Error('private token'))
     const auth = expect(send(message, 'private screen')).rejects.toThrow('CARD_FAILED')
     await vi.advanceTimersByTimeAsync(500); await auth
     expect(diagnostic).toHaveBeenCalledWith('card_failed', { stage: 'auth' })
     expect(JSON.stringify(diagnostic.mock.calls)).not.toMatch(/private|at_test/)
+  })
+  it('accepts a successful gateway envelope without relaxing inner render validation', async () => {
+    const diagnostic = vi.fn()
+    send = createInfoflowScreenSender({ queue, accountId: '99', token, request, diagnostic })
+    request.mockImplementation(async (_url, init) => new Response(JSON.stringify({ code: 'ok', data: response(JSON.parse(init!.body as string)) })))
+    const id = await deliver('screen')
+    expect(diagnostic).toHaveBeenCalledWith('card_rendered', expect.objectContaining({ cardId: id, created: true, revision: 1, responseEnvelope: 'wrapped' }))
+    request.mockResolvedValueOnce(new Response(JSON.stringify({ code: 'ok', data: { errcode: 40000, errmsg: 'private detail' } })))
+    const pending = send(message, 'update', id).catch(error => error)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await pending).toBeInstanceOf(Error)
+    expect(diagnostic).toHaveBeenCalledWith('card_response_failed', expect.objectContaining({ cardId: id, platformCode: 40000, responseEnvelope: 'wrapped', failedChecks: expect.stringContaining('errcode') }))
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toMatch(/private detail|at_test/)
+  })
+  it.each(['missing errcode', 'updated false', 'outer error'])('reports the precise rejection for %s without accepting ambiguous success', async mode => {
+    const diagnostic = vi.fn()
+    send = createInfoflowScreenSender({ queue, accountId: '99', token, request, diagnostic })
+    request.mockImplementation(async (_url, init) => {
+      const result: any = response(JSON.parse(init!.body as string))
+      if (mode === 'missing errcode') delete result.errcode
+      if (mode === 'updated false') result.data.updated = false
+      if (mode === 'outer error') result.code = 'error'
+      return new Response(JSON.stringify(result))
+    })
+    await expect(send(message, 'private screen')).rejects.toThrow('CARD_FAILED')
+    const fields = diagnostic.mock.calls.find(call => call[0] === 'card_response_failed')![1]
+    expect(fields.failedChecks).toBe(mode === 'missing errcode' ? 'errcode' : mode === 'updated false' ? 'data.updated' : 'envelope')
+    expect(fields.errcodePresent).toBe(mode !== 'missing errcode')
+    expect(fields.updated).toBe(mode === 'updated false' ? 'false' : 'true')
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('private screen')
+    expect(diagnostic.mock.calls.some(call => call[0] === 'card_rendered')).toBe(false)
+  })
+  it('refreshes actual render payloads from changing terminal events with one card identity', async () => {
+    const diagnostic = vi.fn(); const failed = vi.fn(); const textSend = vi.fn(async () => {})
+    send = createInfoflowScreenSender({ queue, accountId: '99', token, request, diagnostic })
+    request.mockImplementation(async (_url, init) => new Response(JSON.stringify(response(JSON.parse(init!.body as string), request.mock.calls.length === 1))))
+    let screen = 'Working'
+    const relay = new GatewayOutputRelay({ binding: { panelId: 'panel', sessionId: 'session' }, message,
+      terminal: { list: async () => [], write: async () => {}, read: async () => screen,
+        subscribe: (binding, receive) => subscribeTerminalOutput(binding.sessionId, receive) },
+      valid: async () => true, send: textSend, sendScreen: send, failed })
+    try {
+      publishTerminalOutput('session', '\x1b[HWorking')
+      await vi.advanceTimersByTimeAsync(1000)
+      screen = 'Still working'; publishTerminalOutput('session', '\x1b[HStill working')
+      await vi.advanceTimersByTimeAsync(3000)
+      screen = 'Finished'; publishTerminalOutput('session', '\x1b[HFinished')
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(request).toHaveBeenCalledTimes(3)
+      expect(new Set([0, 1, 2].map(i => bodyAt(i).card_id)).size).toBe(1)
+      expect([0, 1, 2].map(i => bodyAt(i).card.components[0].text)).toEqual(['```\nWorking\n```', '```\nStill working\n```', '```\nFinished\n```'])
+      expect(diagnostic.mock.calls.filter(call => call[0] === 'card_rendered').map(call => call[1].created)).toEqual([true, false, false])
+      expect(textSend).not.toHaveBeenCalled(); expect(failed).not.toHaveBeenCalled()
+    } finally { relay.stop(); await relay.drain() }
   })
   it('records fetch DNS failure from the error cause', async () => {
     const diagnostic = vi.fn()

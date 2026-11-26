@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto'
 import { InfoflowDiagnosticLogger, infoflowFailureFields } from './infoflowDiagnostics'
 import { createInfoflowSocket } from './infoflowSocket'
 import { createInfoflowScreenSender } from './infoflowScreen'
-import type { GatewayAdapter, GatewayAdapterFactory, GatewayMessage } from './gatewayTypes'
+import { createInfoflowChoices, isInfoflowChoiceEvent } from './infoflowChoices'
+import type { GatewayAdapter, GatewayAdapterFactory, GatewayCard, GatewayMessage } from './gatewayTypes'
 import { AdapterQueue, gatewayId, pngBytes, textChunks } from './adapterUtils'
 
 const timestamp = (value: unknown): number => {
@@ -64,6 +65,7 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
   const apiOrigin = infoflowApiOrigin(context.apiDomain)
   const client = new Client({ appId: context.appKey || '', appSecret: context.secret, agentId: context.accountId, baseUrl: `${apiOrigin}/api/v1`, timeout: 15000, logger })
   const ws = createInfoflowSocket({ appId: context.appKey || '', appSecret: context.secret, logger, baseUrl: apiOrigin, endpointTimeout: 15000, wsGateway: 'infoflow-open-gateway.baidu.com' }, queue.abort.signal)
+  const choices = createInfoflowChoices({ queue, accountId: context.accountId, apiDomain: context.apiDomain, diagnostic: context.diagnostic, token: () => client.getTokenManager().getAccessToken() })
   let diagnostics: ReturnType<typeof setInterval> | undefined
   let heartbeats = 0
   let lastHeartbeatAt = 0
@@ -83,7 +85,20 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
       }
     }, message.conversationType === 'group' ? 3100 : 500)
   }
+  const replyChoices = async (message: GatewayMessage, value: GatewayCard | string) => {
+    try { await choices.reply(message, value) }
+    catch (error) {
+      if (!queue.stopped) {
+        const notice = message.replyToMessageId
+          ? '卡片更新失败，操作可能已执行。请用 /binding 查看绑定，或在桌面确认后再操作。排障请查看 im.gateway 日志。'
+          : '终端选择卡片发送失败，请查看 im.gateway 日志，确认卡片接口权限和网络后再发送 /sessions。'
+        await send(message, notice).catch(() => {})
+      }
+      throw error
+    }
+  }
   const adapter: GatewayAdapter = {
+    choicePageSize: 3,
     sendScreen: createInfoflowScreenSender({ queue, accountId: context.accountId, apiDomain: context.apiDomain, diagnostic: context.diagnostic, token: () => client.getTokenManager().getAccessToken() }),
     async start(receive) {
       context.diagnostic?.('transport', { apiOrigin, wsGateway: 'infoflow-open-gateway.baidu.com' })
@@ -94,7 +109,15 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
       ws.on('error', () => { if (!queue.stopped) context.connection('error', 'IM_GATEWAY_INFOFLOW_CONNECTION_FAILED') })
       const handle = async (event: Parameters<EventCallback>[0]) => {
         if (queue.stopped) return
-        if (!event?.data || !('chatType' in event.data)) return
+        if (!event?.data || typeof event.data !== 'object') return
+        const raw = isInfoflowChoiceEvent(event.data) ? event.data : 'raw' in event.data ? event.data.raw : 'payload' in event.data ? event.data.payload : undefined
+        if (isInfoflowChoiceEvent(raw)) {
+          eventsReceived += 1
+          try { await choices.receiveFromSocket(raw, receive) }
+          catch { if (!queue.stopped) context.connection('error', 'IM_GATEWAY_INFOFLOW_RECEIVE_FAILED') }
+          return
+        }
+        if (!('chatType' in event.data)) return
         const chatType = event.data.chatType === 'private' ? 'private' : event.data.chatType === 'group' ? 'group' : 'unknown'
         eventsReceived += 1
         context.diagnostic?.('received', { chatType })
@@ -123,7 +146,7 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
     stop() { queue.stop(); if (diagnostics) clearInterval(diagnostics); if (reconnect) clearInterval(reconnect); ws.disconnect() },
     send,
     async reply(message, value) {
-      if (typeof value === 'string') return send(message, value)
+      if (typeof value === 'string') return message.replyToMessageId ? replyChoices(message, value) : send(message, value)
       if ('image' in value) {
         try {
           await queue.run(async () => {
@@ -138,7 +161,7 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
         }
         return
       }
-      await send(message, `${value.title}\n${value.text}\n如流请选择对应命令并发送：\n${value.buttons.map(button => `${button.label}\n/select ${button.token}`).join('\n')}`)
+      await replyChoices(message, value)
     }
   }
   return adapter

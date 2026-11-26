@@ -85,6 +85,7 @@ export class GatewayCore {
     reply: (message: GatewayMessage, text: GatewayReply) => Promise<void>
     send?: (message: GatewayMessage, text: string) => Promise<void>
     screenQuietMs?: number
+    choicePageSize?: number
     sendScreen?: GatewayScreenSender
     audit: GatewayAudit
     now?: () => number
@@ -234,11 +235,12 @@ export class GatewayCore {
           if (allowed.includes('all') || allowed.includes(host.id)) entries.push({ label: `${host.name} (${host.host})`, command: `/new open:asset:${host.id}` })
         }
       }
-      const page = Math.max(0, Math.min(Math.floor(Number(argument)) || 0, Math.max(0, Math.ceil(entries.length / 8) - 1)))
-      const start = Math.floor(page) * 8
-      const buttons = entries.slice(start, start + 8)
+      const pageSize = Math.max(1, Math.min(8, Math.floor(this.options.choicePageSize || 8)))
+      const page = Math.max(0, Math.min(Math.floor(Number(argument)) || 0, Math.max(0, Math.ceil(entries.length / pageSize) - 1)))
+      const start = Math.floor(page) * pageSize
+      const buttons = entries.slice(start, start + pageSize)
       if (start > 0) buttons.push({ label: '上一页', command: `${action} ${page - 1}` })
-      if (start + 8 < entries.length) buttons.push({ label: '下一页', command: `${action} ${page + 1}` })
+      if (start + pageSize < entries.length) buttons.push({ label: '下一页', command: `${action} ${page + 1}` })
       buttons.push({ label: action === '/sessions' ? '新建终端' : '已打开的终端', command: action === '/sessions' ? '/new' : '/sessions' })
       return this.card(message, key, action === '/sessions' ? '选择终端' : '新建终端', entries.length ? `选择对应项即可绑定并开始对话。第 ${page + 1} 页` : '暂无可用终端，可新建或在桌面检查授权和连接。', buttons)
     }
