@@ -333,6 +333,18 @@ describe('gateway terminal output', () => {
     await vi.advanceTimersByTimeAsync(3000)
     expect(screen).toHaveBeenCalledTimes(sent)
   })
+  it('retains long screens up to 24000 characters and keeps their newest tail beyond that', async () => {
+    const screen = vi.fn<GatewayScreenSender>(async () => 'output-card')
+    const { terminal } = fixture(screen)
+    const long = Array.from({ length: 120 }, (_, index) => `line ${index} ` + 'x'.repeat(100)).join('\n')
+    vi.mocked(terminal.read).mockResolvedValue(long)
+    publishTerminalOutput('session', '\x1b[Hredraw'); await vi.advanceTimersByTimeAsync(1000)
+    expect(screen.mock.calls[0][1]).toBe(long)
+    vi.mocked(terminal.read).mockResolvedValue('x'.repeat(30000) + '\nnewest')
+    publishTerminalOutput('session', '\x1b[Hredraw'); await vi.advanceTimersByTimeAsync(3000)
+    expect(screen.mock.calls[1][1]).toBe('[仅显示末尾内容]\n' + 'x'.repeat(23993) + '\nnewest')
+    expect(screen.mock.calls[1][2]).toBe('output-card')
+  })
   it('serializes slow screen reads while new output continues arriving', async () => {
     let finish!: (text: string) => void
     const screen = vi.fn<GatewayScreenSender>(async () => 'output-card')

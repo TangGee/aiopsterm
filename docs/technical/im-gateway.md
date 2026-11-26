@@ -34,10 +34,10 @@
 - 群消息 `clientmsgid` 用于去重，必须唯一；`clienttime` 的参数表标为必填，但正文允许缺省由服务端填当前毫秒时间，不能传 0。当前 SDK 使用 `Date.now()` 生成 clientmsgid、未发送 clienttime；适配器串行限速，不做发送重试。后续若加入重试，应复用同次操作的标识，不能生成新标识重复发送。
 - 交互卡片发送：`POST /robot/group/sendInteractionMsg`，请求头包含 `X-OP-CORP-ID`、`X-OP-AGENT-ID` 和上述 Authorization；返回 receivers 中包含 msg_id、card_id、modify_token。文档给出的线上基址是 `http://apiin.im.baidu.com/api/v1`，与当前 SDK 的 HTTPS 公开域名不同，尚未确认安全可达的部署地址。不能直接替换公开接入地址或发送凭据探测。
 - 轻交互卡渲染：`POST /robot/card/bubble-workflow-card/render`，接收方支持群聊 `group` 和单聊 `user`。请求头为 `Authorization: Bearer-at_xxxxxx` 和 `Content-Type: application/json; charset=utf-8`。示例不携带额外的 access_token 查询参数，复用 SDK 的令牌管理即可。
-- 文档线上地址为 `http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`，preonline 地址为 `https://open-ruliu-qa.dev.weiyun.baidu.com/open-plat/api/devp/v1/robot/card/bubble-workflow-card/render`。设置中的 API 域名默认 `api.im.baidu.com`，卡片请求使用 `https://api.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`；内部部署可填写 `apiin.im.baidu.com`，按上述文档使用 HTTP。其他自定义域名使用 HTTPS，不自动切到 preonline 环境，固定 `/api/v1` 前缀不适用于该 preonline 地址。公开入口的实际卡片权限和兼容性尚需真实账号联调。
+- 文档线上地址为 `http://apiin.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`，preonline 地址为 `https://open-ruliu-qa.dev.weiyun.baidu.com/open-plat/api/devp/v1/robot/card/bubble-workflow-card/render`。设置中的 API 域名默认 `api.im.baidu.com`，卡片请求使用 `https://api.im.baidu.com/api/v1/robot/card/bubble-workflow-card/render`；内部部署可填写 `apiin.im.baidu.com`，按上述文档使用 HTTP。其他自定义域名使用 HTTPS，不自动切到 preonline 环境，固定 `/api/v1` 前缀不适用于该 preonline 地址。用户已在真实客户端确认屏幕卡片更新；不同企业的权限、群聊和按钮回调仍需单独验证。
 - 卡片身份由 Agent、`caller.caller_name`、`receiver.type`、`receiver.id` 和 `card_id` 共同决定。身份不变时替换原卡；`card_type` 固定 `general_form`，私聊 receiver.id 使用用户 UUAP。每次创建或修改产生新的 `card_instance_id`，同次网络重试应复用；该字段和 `caller.request_id` 都不提供幂等去重。同一卡片更新必须串行。
 - 成功同时要求 `errcode == 0`、`data.ok == true`、`data.recognized == true`、`data.updated == true`。`data.created` 区分新建与更新；长期未更新的卡片状态可能失效，不能假设后续请求总是 `created=false`。`data.card_info.card_id` 是逻辑 ID，revision 通常递增；其他平台定位字段不属于业务契约，不保存或传播。
-- 请求以 `question` 为外层正文，`card.components` 最多 8 项，`card.buttons` 最多 6 项。静态 `text` 组件支持 Markdown，不产生业务输入，不支持 placeholder_text；终端输出使用一个固定 component_id 的 text 组件及动态长度的代码围栏保留原始文本布局，buttons 显式为空。
+- `question` 是可选的外层正文，`card.components` 最多 8 项，`card.buttons` 最多 6 项。静态 `text` 组件支持 Markdown，不产生业务输入，不支持 placeholder_text；终端输出使用一个固定 component_id 的 text 组件，不传重复的 question 标题，buttons 显式为空。输出不加代码围栏，转义 Markdown 标记和 HTML 字符、保留换行及行首缩进，避免代码框占用空间或终端内容变成链接/标题。普通文字不保证等宽列对齐，精确布局使用截图；平台自带外框没有已确认的关闭参数。
 - 轻交互卡主动更新：机器人回调地址的响应只确认事件已接收，不直接改变卡片。业务处理完成后，调用方再次调用渲染接口并更新消息，原消息中的卡片内容被替换，不重复发送新卡。不能把返回新的回调响应体当作卡片更新请求；也不能直接套用另一套交互卡片的回调字段或发送接口作为轻交互卡渲染协议。
 - 图片格式不同：普通 IMAGE 消息使用小于 1 MiB 的原始图片 Base64；交互卡片 IMAGE 使用图片 URL。当前终端截图走普通图片消息，不能将现有 Base64 直接塞入交互卡片图片字段。
 - getSingleMsg 是读取原消息的接口，不是更新接口。返回 modify_token 或 card_id 也不能单独证明存在何种主动更新请求，不能据此猜测更新路径或参数。
@@ -52,15 +52,15 @@
 
 适配器在内存中维护最多 256 张卡片，每张保留最近 64 次 card_instance_id、请求状态及 created/revision；不保存终端正文、token 或平台内部定位字段。停止清理记录，重启不恢复旧卡；已被缓存淘汰的旧 ID 拒绝更新，不静默换卡。排队中的过时屏幕在发送前取消；已经到达平台的请求不能保证撤回。
 
-`tests/im-gateway-infoflow-screen-backend.test.ts` 覆盖单聊/群聊、稳定卡片身份与不同请求实例、静态 Markdown 输出、串行更新、成功字段校验、服务端重建、网络/HTTP/JSON/token 失败不重试、取消和超时。`tests/im-gateway-output-backend.test.ts` 覆盖连续重绘合并、交互后新卡及停止/权限撤销/输出代次变化的发送失效检查。`tests/im-gateway-infoflow-backend.test.ts` 保留普通发送、旧选择命令和图片回归。真实平台的可达性、权限及渲染效果需另行联调，单元测试不代表在线验收通过。
+`tests/im-gateway-infoflow-screen-backend.test.ts` 覆盖单聊/群聊、稳定卡片身份与不同请求实例、不带代码框的转义文本及换行、串行更新、成功字段校验、服务端重建、网络/HTTP/JSON/token 失败不重试、取消和超时。`tests/im-gateway-output-backend.test.ts` 覆盖长屏幕保留和截断、连续重绘合并、交互后新卡及停止/权限撤销/输出代次变化的发送失效检查。`tests/im-gateway-infoflow-backend.test.ts` 保留普通发送、旧选择命令和图片回归。`tests/im-gateway-feishu-backend.test.ts` 验证完整卡片字节预算、中文/代理对/JSON 转义、保留末尾与无重复标题；核心和终端端口用例核对 `/read` 的 120 行、24000 单元边界。用户已确认既有屏幕卡片在电脑端更新、手机端显示较慢；新版无代码框排版和扩展正文容量仍需客户端验证，单元测试不代表线上视觉验收通过。
 
 ### 终端选择卡片
 
-`/sessions` 和 `/new` 使用 `general_form` 轻交互卡。每页最多 3 个终端或主机项，加上上一页、下一页及新建/已打开终端入口，总计不超过 6 个按钮。空列表仍保留切换入口。飞书和 Telegram 保持每页 8 项。按钮 `event_key` 仅携带核心生成的随机一次性令牌，不携带 sessionId 或可执行命令。
+`/sessions` 和 `/new` 使用 `general_form` 轻交互卡。每页最多 8 个终端或主机项，放入一个 `single-select` 组件，选择后点击“确认选择”。确认、上一页、下一页及新建/已打开终端入口最多占用 4 个按钮，选项数不占组件数或按钮数。空列表不显示选择框和确认按钮，仍保留切换入口。飞书和 Telegram 保持每页 8 个直接选择按钮。按钮 `event_key` 仅携带随机一次性令牌，不携带 sessionId 或可执行命令；确认按钮令牌由适配器为当前卡面生成。
 
-选择卡片的 `caller_name` 固定为 `aiopsterm_terminal_choices`，与输出卡隔离；初次发送分配随机 `card_id`，翻页和选择结果复用原卡身份，通过再次渲染主动更新。每次渲染生成新的 `card_instance_id` 和 `caller.request_id`。绑定成功后显示结果并清除按钮。渲染复用 `infoflowCardRender.ts` 的串行队列调用、成功检查和错误策略，不会根据回调响应体更新卡片。
+选择卡片的 `caller_name` 固定为 `aiopsterm_terminal_choices`，与输出卡隔离；初次发送分配随机 `card_id`，翻页和选择结果复用原卡身份，通过再次渲染主动更新。每次渲染生成新的 `card_instance_id` 和 `caller.request_id`。绑定成功后显示结果并清除选择框和按钮。渲染复用 `infoflowCardRender.ts` 的串行队列调用、成功检查和错误策略，不会根据回调响应体更新卡片。
 
-按用户提供的《卡片回调事件》正文解析：外层 `EventType=TRIGGER`、`MsgType=text`、`agentId`、`MsgId`、`CreateTime` 和毫秒 `Time`；嵌套 `taskContext.subscriptionType=infoflow.interaction.submit`、`cardInstanceId`、`userId`、`submit.eventKey`。可选 `cardId`、`caller.callerName/requestId`、`receiver`、`groupId` 若存在必须与保存的发卡记录一致。请求为 snake_case，回调嵌套字段为 camelCase；未知字段和组件提交值忽略，选择流程不接收表单中的命令。
+按用户提供的《卡片回调事件》正文解析：外层 `EventType=TRIGGER`、`MsgType=text`、`agentId`、`MsgId`、`CreateTime` 和毫秒 `Time`；嵌套 `taskContext.subscriptionType=infoflow.interaction.submit`、`cardInstanceId`、`userId`、`submit.eventKey`。可选 `cardId`、`caller.callerName/requestId`、`receiver`、`groupId` 若存在必须与保存的发卡记录一致。请求为 snake_case，回调嵌套字段为 camelCase；未知字段和其他组件忽略。确认操作要求恰好一个 `terminal_choice` 单选组件：优先按单个 `selected_indices` 映射已保存的选项；仅有 `display` 时按唯一标签匹配，标签含页内序号以区分同名终端。二者同时存在时必须一致，越界、多选、类型错误或伪造选项拒绝且不消费确认。翻页无需选择。最终只把本地保存的核心令牌交给网关，不接收表单中的命令或 sessionId。
 
 回调仅接收自本应用已认证的 SDK WebSocket，不提供公共 HTTP 接收入口。`userId` 不能单独作为认证依据：先关联本地成功发卡记录中的应用、用户和聊天，再检查实例、按钮和可选归属字段。SDK 0.1.7 会优先把含顶层 `groupid` 的报文当作群系统事件；实例级兼容层在该分流前识别上述精确回调类型，交给单个业务处理器，其他事件仍走原 SDK 路径。仅包装当前连接实例，不修改 SDK 全局原型。
 
@@ -70,13 +70,13 @@
 
 文档描述的 HTTP 投递需要快速返回 HTTP 200（可附 `{ "code": 0, "message": "success" }`），响应不生成下一张卡。当前未实现 HTTP 回调部署、验签或桥接；如果平台只向 HTTP 地址投递此类事件，需先确认对应认证和部署契约。参考包使用另一套 `dynamicCard` 与 `interactive_msg_card_event` 协议，不能混用为轻交互卡回调。参考代码仅供协议核对，不导入、复制或打包。
 
-用例对应：`tests/im-gateway-infoflow-choices-backend.test.ts` 覆盖私聊/群聊发卡、6 按钮边界、归属拒绝、未知字段、重复/过时/失败实例、原卡更新及停止；`tests/im-gateway-infoflow-transport-backend.test.ts` 用真实 SDK 二进制帧解析和临时持久化状态验证私聊、群聊及额外 groupid 的回调到绑定、原卡刷新和去重，网络仍模拟；`tests/im-gateway-core-backend.test.ts` 验证完整分页、十分钟过期、撤权、跨用户/聊天拒绝、终端重排/改名、新建失败和重启失效。卡片渲染失败提示由适配器测试覆盖。真实平台按钮投递仍需用户侧联调。
+用例对应：`tests/im-gateway-infoflow-choices-backend.test.ts` 覆盖私聊/群聊发卡、8 选项及按钮上限、索引/标签映射、同名选项、无选择/越界/多选/矛盾提交拒绝、空列表、归属拒绝、未知字段、重复/过时/失败实例、原卡更新及停止；`tests/im-gateway-infoflow-transport-backend.test.ts` 用真实 SDK 二进制帧解析和临时持久化状态验证私聊、群聊及额外 groupid 的回调到绑定、原卡刷新和去重，网络仍模拟；`tests/im-gateway-core-backend.test.ts` 验证完整分页、十分钟过期、撤权、跨用户/聊天拒绝、终端重排/改名、新建失败和重启失效。卡片渲染失败提示由适配器测试覆盖。真实平台按钮投递仍需用户侧联调。
 
 ## 身份、命令和并发边界
 
 绑定键由 provider、accountId、tenantId、conversationId、senderId 的 JSON 数组 SHA-256 构成。每次操作重新列出终端并检查主机资产授权、连接状态和原 sessionId/panelId；主机重连不能自动继承旧绑定。本地终端默认不授权。`allowedAssetIds` 含保留值 `all` 时允许本机和全部保存的 SSH 资产，包括后来新增的资产；用户和群聊权限仍是精确白名单，`*` 无特殊语义。
 
-单聊检查用户允许列表；群聊还要检查聊天允许列表及当前机器人的精确 @。仅精确匹配网关内置斜杠命令；`/model` 等非内置命令连同命令名、参数和首尾空格按普通输入转发，不降级为帮助或只发送参数。普通聊天和非内置斜杠命令在已绑定后输入终端并回车，未绑定时提示选择卡片，仍执行授权、去重、控制字符及延迟提交检查。与网关重名的终端命令使用 `/run` 显式转发，如 `/run /help`。`/sessions` 和 `/new` 卡片以名称和主机展示；默认每页 8 项，如流每页 3 项以适配 6 个按钮的上限。新建调用已有桌面本机/SSH 流程，不调用 LLM。`/run` 表示写入并回车，不跟踪退出码或声明完成。`/key` 复用 `src/shared/terminalKeys.ts` 与 Control Socket 共用的纯按键映射，解析 Ctrl/Alt/Shift 修饰键（空格、加号或连字符分隔，大小写及顺序无关）后写入精确绑定，不额外回车；拒绝原文控制字符、未知键名、多键序列，仍经过身份/资产/会话检查、消息去重与终端锁。导航键和功能键使用 xterm 修饰参数；Ctrl+Alt 字符保留 ESC 加控制字符的兼容形式，Ctrl+Shift 字符以 CSI-u 保留 Shift 位，不降级成中断字符。此入口不模拟桌面键盘事件或系统快捷键，不协商/修改目标程序的键盘模式，扩展键需要接收程序支持。编码参考 [xterm 控制序列](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) 与 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#key-codes)。`/binding` 和 `/status` 共用绑定查询；`/interrupt` 是固定 Ctrl+C；普通消息多行和制表符用 bracketed paste；拒绝其余控制字符。`/run`、`/send` 保持单行语义。入站文字长度规则见[使用说明](../usage/im-gateway.md)。
+单聊检查用户允许列表；群聊还要检查聊天允许列表及当前机器人的精确 @。仅精确匹配网关内置斜杠命令；`/model` 等非内置命令连同命令名、参数和首尾空格按普通输入转发，不降级为帮助或只发送参数。普通聊天和非内置斜杠命令在已绑定后输入终端并回车，未绑定时提示选择卡片，仍执行授权、去重、控制字符及延迟提交检查。与网关重名的终端命令使用 `/run` 显式转发，如 `/run /help`。`/sessions` 和 `/new` 卡片以名称和主机展示；每页 8 项，如流使用单选加确认以适配 6 个按钮的上限。新建调用已有桌面本机/SSH 流程，不调用 LLM。`/run` 表示写入并回车，不跟踪退出码或声明完成。`/key` 复用 `src/shared/terminalKeys.ts` 与 Control Socket 共用的纯按键映射，解析 Ctrl/Alt/Shift 修饰键（空格、加号或连字符分隔，大小写及顺序无关）后写入精确绑定，不额外回车；拒绝原文控制字符、未知键名、多键序列，仍经过身份/资产/会话检查、消息去重与终端锁。导航键和功能键使用 xterm 修饰参数；Ctrl+Alt 字符保留 ESC 加控制字符的兼容形式，Ctrl+Shift 字符以 CSI-u 保留 Shift 位，不降级成中断字符。此入口不模拟桌面键盘事件或系统快捷键，不协商/修改目标程序的键盘模式，扩展键需要接收程序支持。编码参考 [xterm 控制序列](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) 与 [kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/#key-codes)。`/binding` 和 `/status` 共用绑定查询；`/interrupt` 是固定 Ctrl+C；普通消息多行和制表符用 bracketed paste；拒绝其余控制字符。`/run`、`/send` 保持单行语义。入站文字长度规则见[使用说明](../usage/im-gateway.md)。
 
 普通消息和 `/run` 将文字与提交分两次写入：文字写入成功后等待 200 ms，再独立发送一次 CR，避免 Codex 等交互程序将同批回车识别为粘贴换行。多行 bracketed paste 在第一次写入内闭合。等待期间持续持有终端锁，提交前重新检查网关启用状态、用户与资产权限、绑定及连接；失效时保留已输入文字但不回车。任一写入失败都不自动重试。`/send`、`/key`、`/interrupt` 不经过延迟提交路径。该行为由共享网关核心负责，适用于各 IM 渠道；正在运行的旧进程需更新并重启后生效。
 
@@ -92,9 +92,9 @@
 
 这是“同一消息至多尝试执行一次”，不是事务性恰好执行一次。若进程在记录凭据后、写入终端前崩溃，该消息可能未执行，但不会因投递重试自动再执行。原子重命名也不保证断电后的磁盘持久性。需要人工先查看终端，确认后再发送一条新消息。
 
-飞书回复和输出推送独立重试最多 3 次，重复请求使用同一个 UUID，总回复请求间隔至少 250 ms。回复失败不重发终端输入。HTTP 超时 15 秒，关闭适配器会取消请求、等待和 WebSocket 重连。手动 `/read` 使用纯文本回复，去除 ANSI/控制字符并中和提及标记，最多保留末尾 6000 字符。主动输出使用 `im.message.create` 发送到原 chat_id，每批单独 UUID，重试保持该 UUID，避免相同输出被去重。
+飞书回复和输出推送独立重试最多 3 次，重复请求使用同一个 UUID，总回复请求间隔至少 250 ms。回复失败不重发终端输入。HTTP 超时 15 秒，关闭适配器会取消请求、等待和 WebSocket 重连。手动 `/read` 使用纯文本回复，去除 ANSI/控制字符并中和提及标记，读取末尾 120 行，最多保留末尾 24000 个 UTF-16 单元；截断有提示，不切开代理对。主动输出使用 `im.message.create` 发送到原 chat_id，每批单独 UUID，重试保持该 UUID，避免相同输出被去重。
 
-输出订阅只保存在内存，不持久化聊天正文。新绑定先完成绑定回执，再发送最近屏幕并每秒合并原会话的数据；跨数据块的 ANSI 状态机过滤 CSI/OSC。光标重绘程序通过 `sendScreen` 创建纯文本内容的交互卡片，保存返回的 message_id，后续以 `im.message.patch` 更新原卡片（`update_multi: true`），最多约 3 秒一次。比较截断后的屏幕，忽略行尾空格；读取和发送串行，慢请求期间的新数据留待下次处理，避免并发新建重复消息。每个通过鉴权与去重的交互开始处理时暂停对应订阅、推进版本并清空卡片 ID；TUI 同时清空屏幕去重状态，使未变化的最新屏幕也能出现在新回复之后。只等待已经开始的输出发送完成，不等待慢读屏；旧读屏的版本失效后丢弃。命令处理和回执发送结束后在 finally 中恢复当前绑定的订阅，新绑定在创建时即暂停，因此首屏不会抢在绑定成功回执前发送。回执失败仍恢复订阅，但停止或撤权不会恢复发送；输出发送失败保持原有停止策略。没有新交互时，动画继续更新同一卡片。卡片 ID 只存内存，更新失败停止订阅，不回退为新发消息。无 sendScreen 能力的渠道保留文本输出。普通流每批最多 6000 字符，缓冲上限 64000 字符，超限有提示。每次发出前重新验证授权、sessionId/panelId 和绑定身份，慢读屏完成后也验证；发送失败停止订阅并记录 `output_failed`，下一次 `/status`、输入或重新绑定可恢复。重启/重新配置后不立即恢复输出，待该身份发来下一条消息。
+输出订阅只保存在内存，不持久化聊天正文。新绑定先完成绑定回执，再发送最近屏幕并每秒合并原会话的数据；跨数据块的 ANSI 状态机过滤 CSI/OSC。光标重绘程序通过 `sendScreen` 创建纯文本内容的交互卡片，保存返回的 message_id，后续以 `im.message.patch` 更新原卡片（`update_multi: true`），最多约 3 秒一次。读屏与 `/read` 共用 120 行和 24000 个 UTF-16 单元边界。飞书卡片保留宽屏设置，省略重复标题；按完整序列化卡片的 30000 字节预算保留最新内容，含 JSON 转义和截断提示，不能把中文字符数当成字节数。预算依据[飞书官方卡片大小说明](https://www.feishu.cn/hc/zh-CN/articles/687446300693-工作流和自动化流程名词解释与常见报错)。比较截断后的屏幕，忽略行尾空格；读取和发送串行，慢请求期间的新数据留待下次处理，避免并发新建重复消息。每个通过鉴权与去重的交互开始处理时暂停对应订阅、推进版本并清空卡片 ID；TUI 同时清空屏幕去重状态，使未变化的最新屏幕也能出现在新回复之后。只等待已经开始的输出发送完成，不等待慢读屏；旧读屏的版本失效后丢弃。命令处理和回执发送结束后在 finally 中恢复当前绑定的订阅，新绑定在创建时即暂停，因此首屏不会抢在绑定成功回执前发送。回执失败仍恢复订阅，但停止或撤权不会恢复发送；输出发送失败保持原有停止策略。没有新交互时，动画继续更新同一卡片。卡片 ID 只存内存，更新失败停止订阅，不回退为新发消息。无 sendScreen 能力的渠道保留文本输出。普通流每批最多 6000 字符，缓冲上限 64000 字符，超限有提示。每次发出前重新验证授权、sessionId/panelId 和绑定身份，慢读屏完成后也验证；发送失败停止订阅并记录 `output_failed`，下一次 `/status`、输入或重新绑定可恢复。重启/重新配置后不立即恢复输出，待该身份发来下一条消息。
 
 输出轮询发现绑定的精确会话断开、消失或替换时，停止订阅并向原聊天发送一次通用断开通知。通知前重新检查用户、群聊、原终端资产权限和绑定对象身份；解绑、停用、权限撤销及旧订阅迟到不触发通知。读屏失败也重新检查断开状态。消息到达时无绑定与绑定失效分别回复；写入失败走错误回执，不自动重试输入，不宣称先前输入未执行。通知失败记录 `reply_failed`，不能因此重启订阅。
 

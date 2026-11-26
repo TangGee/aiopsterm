@@ -33,11 +33,24 @@ export const feishuGatewayCard = (card: GatewayCard) => ({
     ...card.buttons.map(button => ({ tag: 'action', actions: [{ tag: 'button', text: { tag: 'plain_text', content: button.label }, value: { gateway_token: button.token }, type: 'default' }] }))
   ]
 })
-export const feishuTerminalScreenCard = (text: string) => ({
-  config: { wide_screen_mode: true, update_multi: true },
-  header: { title: { tag: 'plain_text', content: '终端输出' } },
-  elements: [{ tag: 'div', text: { tag: 'plain_text', content: text } }]
-})
+export const feishuTerminalScreenCard = (text: string) => {
+  const card = (content: string) => ({
+    config: { wide_screen_mode: true, update_multi: true },
+    elements: [{ tag: 'div', text: { tag: 'plain_text', content } }]
+  })
+  // Fit the complete serialized card to the platform budget, preserving Unicode.
+  const fits = (content: string) => Buffer.byteLength(JSON.stringify(card(content)), 'utf8') <= 30000
+  if (fits(text)) return card(text)
+  const chars = Array.from(text)
+  const notice = '[仅显示末尾内容]\n'
+  let low = 0; let high = chars.length
+  while (low < high) {
+    const count = Math.ceil((low + high) / 2)
+    if (fits(notice + chars.slice(-count).join(''))) low = count
+    else high = count - 1
+  }
+  return card(notice + (low ? chars.slice(-low).join('') : ''))
+}
 type CardAction = {
   app_id?: string
   operator?: { open_id?: string; tenant_key?: string }

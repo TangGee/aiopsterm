@@ -20,7 +20,7 @@ export type GatewayPolicy = {
   allowedAssetIds: string[]
   allowLocalTerminal: boolean
 }
-export type GatewayCard = { title: string; text: string; buttons: { label: string; token: string }[] }
+export type GatewayCard = { title: string; text: string; buttons: { label: string; token: string; kind?: 'option' }[] }
 export type GatewayImage = { image: string; valid?: () => Promise<boolean> }
 export type GatewayReply = string | GatewayCard | GatewayImage
 export type GatewayHost = { id: string; name: string; host: string }

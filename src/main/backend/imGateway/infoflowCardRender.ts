@@ -2,6 +2,8 @@ import { infoflowApiOrigin } from '@shared/imGatewayInfoflow'
 import { infoflowFailureFields } from './infoflowDiagnostics'
 import type { GatewayDiagnostic } from './gatewayTypes'
 
+export type InfoflowCardComponent = { component_id: string; type: 'text'; text: string } | { component_id: string; type: 'single-select'; description: string; options: { value: string }[] }
+
 export type InfoflowCardBody = {
   card_id: string
   card_type: 'general_form'
@@ -9,8 +11,8 @@ export type InfoflowCardBody = {
   refresh_default_intermediate_state: false
   receiver: { type: 'group' | 'user'; id: string }
   caller: { caller_name: string; request_id: string }
-  question: string
-  card: { components: { component_id: string; type: 'text'; text: string }[]; buttons: { event_key: string; text: string }[] }
+  question?: string
+  card: { components: InfoflowCardComponent[]; buttons: { event_key: string; text: string }[] }
 }
 
 const flagState = (value: unknown) => value === true ? 'true' : value === false ? 'false' : value === undefined ? 'missing' : 'invalid'

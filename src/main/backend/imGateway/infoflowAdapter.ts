@@ -98,7 +98,7 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
     }
   }
   const adapter: GatewayAdapter = {
-    choicePageSize: 3,
+    choicePageSize: 8,
     sendScreen: createInfoflowScreenSender({ queue, accountId: context.accountId, apiDomain: context.apiDomain, diagnostic: context.diagnostic, token: () => client.getTokenManager().getAccessToken() }),
     async start(receive) {
       context.diagnostic?.('transport', { apiOrigin, wsGateway: 'infoflow-open-gateway.baidu.com' })

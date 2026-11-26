@@ -1,3 +1,4 @@
+import { gatewayScreenTail } from './gatewayScreenText'
 import { stripVTControlCharacters } from 'util'
 import type { GatewayBinding, GatewayMessage, GatewayScreenSender, GatewayTerminalPort } from './gatewayTypes'
 
@@ -118,7 +119,8 @@ export class GatewayOutputRelay {
         this.pending = ''
         text = stripVTControlCharacters(await this.options.terminal.read(this.options.binding)).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').replace(/<at\b/gi, '< at')
         // Compare exactly what the recipient sees, ignoring terminal cell padding.
-        text = text.split('\n').map(line => line.trimEnd()).join('\n').trimEnd().slice(-6000)
+        text = text.split('\n').map(line => line.trimEnd()).join('\n').trimEnd()
+        text = gatewayScreenTail(text)
         if (this.paused || revision !== this.revision) { this.dirty = true; return }
         if (text === this.lastScreen) return
         this.lastScreen = text

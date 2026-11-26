@@ -17,7 +17,7 @@ vi.mock('@larksuiteoapi/node-sdk', () => ({
     register(handlers: any) { this.handles = handlers; return this }
   }
 }))
-import { createFeishuAdapter, normalizeFeishuMessage } from '../src/main/backend/imGateway/feishuAdapter'
+import { createFeishuAdapter, feishuTerminalScreenCard, normalizeFeishuMessage } from '../src/main/backend/imGateway/feishuAdapter'
 const appId = 'cli_1234567890abcdef'
 const event = (patch: any = {}) => ({ app_id: appId, tenant_key: 'tenant', sender: { sender_type: 'user', sender_id: { open_id: 'ou_user' } }, message: { chat_id: 'oc_chat', message_id: 'om_message', message_type: 'text', chat_type: 'p2p', create_time: '1800000000000', content: '{"text":"/sessions"}' }, ...patch })
 beforeEach(() => { vi.clearAllMocks(); sdk.request.mockResolvedValue({ code: 0, bot: { open_id: 'ou_bot' } }); sdk.reply.mockResolvedValue({ code: 0 }); sdk.create.mockResolvedValue({ code: 0, data: { message_id: 'output-card' } }); sdk.patch.mockResolvedValue({ code: 0 }) })
@@ -87,6 +87,19 @@ describe('Feishu adapter', () => {
     expect(sdk.patch.mock.calls[0][0].path).toEqual({ message_id: id })
     expect(JSON.parse(sdk.patch.mock.calls[0][0].data.content).elements[0].text.content).toBe('Final answer')
     adapter.stop()
+  })
+  it.each(['A', '文', '\u{1F600}', '"\\'])('uses more than 6000 characters while fitting the serialized card for %s', unit => {
+    const text = unit.repeat(24000) + 'final line'
+    const card = feishuTerminalScreenCard(text)
+    const content = card.elements[0].text.content
+    expect(card).not.toHaveProperty('header')
+    expect(content.length).toBeGreaterThan(6000)
+    expect(Buffer.byteLength(JSON.stringify(card), 'utf8')).toBeLessThanOrEqual(30000)
+    expect(content.endsWith('final line')).toBe(true)
+    const overhead = Buffer.byteLength(JSON.stringify(feishuTerminalScreenCard('')), 'utf8')
+    if (Buffer.byteLength(JSON.stringify(text), 'utf8') - 2 + overhead <= 30000) expect(content).toBe(text)
+    else expect(content.startsWith('[仅显示末尾内容]\n')).toBe(true)
+    expect(content).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
   })
   it('does not recreate output messages when card updates are rejected', async () => {
     const adapter = await createFeishuAdapter({ accountId: appId, secret: 'secret', connection: vi.fn() })

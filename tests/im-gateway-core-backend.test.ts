@@ -381,6 +381,8 @@ describe('IM gateway core', () => {
     await receive('/sessions')
     const card = replies.at(-1) as GatewayCard
     expect(card.buttons).toHaveLength(10)
+    expect(card.buttons.filter(button => button.kind === 'option')).toHaveLength(8)
+    expect(card.buttons.slice(8).every(button => button.kind === undefined)).toBe(true)
     await receive('', { actionToken: card.buttons[0].token, conversationId: 'another' })
     expect(await receive('pwd', { conversationId: 'another' })).toContain('没有可用')
     await receive('', { actionToken: card.buttons.find(button => button.label === '下一页')!.token })
@@ -424,6 +426,9 @@ describe('IM gateway core', () => {
   })
   it('bounds output and strips terminal controls and mention markup', () => {
     expect(gatewayOutput('\x1b[31mhello\x00 <at user_id="all">all</at>')).toBe('hello < at user_id="all">all</at>')
-    expect(gatewayOutput('x'.repeat(8000)).length).toBeLessThan(6100)
+    expect(gatewayOutput('x'.repeat(8000))).toBe('x'.repeat(8000))
+    expect(gatewayOutput('x'.repeat(24000))).toBe('x'.repeat(24000))
+    expect(gatewayOutput('prefix' + 'x'.repeat(23995) + 'final')).toBe('[仅显示末尾内容]\n' + 'x'.repeat(23995) + 'final')
+    expect(gatewayOutput('prefix' + '\u{1F600}' + 'x'.repeat(23999))).toBe('[仅显示末尾内容]\n' + 'x'.repeat(23999))
   })
 })

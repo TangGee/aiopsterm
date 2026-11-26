@@ -1,3 +1,4 @@
+import { gatewayScreenTailLines } from './gatewayScreenText'
 import type { ControlResponse, ControlTerminalSummary } from '@shared/contracts/control'
 import { subscribeTerminalOutput } from '../terminal/terminalOutputEvents'
 import type { GatewayHost, GatewayTerminalPort } from './gatewayTypes'
@@ -49,7 +50,7 @@ export const createGatewayTerminalPort = (invoke: Invoke): GatewayTerminalPort =
     return image
   },
   read: async binding => {
-    const response = await invoke('terminal.read_screen', { panelId: binding.panelId, sessionId: binding.sessionId, tailLines: 40 })
+    const response = await invoke('terminal.read_screen', { panelId: binding.panelId, sessionId: binding.sessionId, tailLines: gatewayScreenTailLines })
     const terminal = response.data?.terminal as ControlTerminalSummary | undefined
     if (!response.ok || terminal?.sessionId !== binding.sessionId || terminal.panelId !== binding.panelId || typeof response.data?.text !== 'string') throw new Error('IM_GATEWAY_READ_FAILED')
     return response.data.text

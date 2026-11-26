@@ -170,6 +170,68 @@ describe('Infoflow selection cards', () => {
     await choices.receiveFromSocket({ ...event, taskContext: { ...event.taskContext, groupId: '44' } }, receive)
     expect(receive).toHaveBeenCalledOnce()
   })
+  const listCard = (): GatewayCard => ({ ...card, buttons: [
+    ...Array.from({ length: 8 }, (_, index) => ({ label: 'Same host name', token: String(index).repeat(36), kind: 'option' as const })),
+    { label: '上一页', token: '8'.repeat(36) }, { label: '下一页', token: '9'.repeat(36) }, { label: '新建终端', token: 'b'.repeat(36) }
+  ] })
+  const selectionCallback = (selected: Record<string, unknown> = { selected_indices: [7] }) => {
+    const event = callback()
+    return { ...event, taskContext: { ...event.taskContext, submit: { ...event.taskContext.submit,
+      components: [{ component_id: 'terminal_choice', type: 'single-select', ...selected }] } } }
+  }
+  it.each(['indices', 'display', 'both'])('renders eight options with confirmation and maps %s to the saved choice', async format => {
+    await send(source(), listCard())
+    const body = bodyAt(); const field = body.card.components[1]
+    expect(field.type).toBe('single-select')
+    expect(field.options).toHaveLength(8)
+    expect(new Set(field.options.map((item: any) => item.value)).size).toBe(8)
+    expect(body.card.buttons.map((item: any) => item.text)).toEqual(['确认选择', '上一页', '下一页', '新建终端'])
+    const selected = { ...(format !== 'display' ? { selected_indices: [7] } : {}), ...(format !== 'indices' ? { display: [field.options[7].value] } : {}) }
+    await choices.receiveFromSocket(selectionCallback(selected), receive)
+    expect(receive).toHaveBeenCalledWith(expect.objectContaining({ actionToken: '7'.repeat(36) }))
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('Same host name')
+  })
+  it.each([
+    {}, { selected_indices: [] }, { selected_indices: [-1] }, { selected_indices: [8] }, { selected_indices: [1.5] },
+    { selected_indices: ['1'] }, { selected_indices: [0, 1] }, { selected_indices: [0], display: ['8. Same host name'] },
+    { display: ['/run unexpected'] }, { selected_indices: [0], display: [] }, { type: 'input', value: '0' }
+  ])('rejects invalid selection %j without consuming the valid confirmation', async submitted => {
+    await send(source(), listCard())
+    await choices.receiveFromSocket(selectionCallback(submitted), receive)
+    expect(receive).not.toHaveBeenCalled()
+    expect(diagnostic).toHaveBeenCalledWith('card_callback_ignored', { reason: 'invalid_selection' })
+    await choices.receiveFromSocket(selectionCallback(), receive)
+    expect(receive).toHaveBeenCalledOnce()
+  })
+  it('rejects duplicate selection components and does not trust an option token as a button', async () => {
+    await send(source(), listCard())
+    const event = selectionCallback()
+    event.taskContext.submit.components.push({ ...event.taskContext.submit.components[0] })
+    await choices.receiveFromSocket(event, receive)
+    event.taskContext.submit.eventKey = '7'.repeat(36)
+    await choices.receiveFromSocket(event, receive)
+    expect(receive).not.toHaveBeenCalled()
+  })
+  it('allows navigation without selection and clears the selector after the result', async () => {
+    await send(source(), listCard())
+    const event = callback()
+    event.taskContext.submit.eventKey = bodyAt().card.buttons[2].event_key
+    await choices.receiveFromSocket(event, receive)
+    expect(receive).toHaveBeenCalledWith(expect.objectContaining({ actionToken: '9'.repeat(36) }))
+    await send(receive.mock.calls[0][0], '已绑定')
+    expect(bodyAt(1).card.components).toHaveLength(1)
+    expect(bodyAt(1).card.buttons).toEqual([])
+  })
+  it('retains navigation for an empty list and rejects more than eight options', async () => {
+    await send(source(), { ...card, buttons: [{ label: '新建终端', token: 'b'.repeat(36) }] })
+    expect(bodyAt().card.components).toHaveLength(1)
+    expect(bodyAt().card.buttons.map((item: any) => item.text)).toEqual(['新建终端'])
+    const tooMany = { ...card, buttons: Array.from({ length: 9 }, (_, index) => ({ label: `Host ${index}`, token: String(index).repeat(36), kind: 'option' as const })) }
+    const pending = choices.reply(source(), tooMany).catch(error => error)
+    await vi.advanceTimersByTimeAsync(500)
+    expect((await pending).message).toContain('BUTTONS_INVALID')
+    expect(request).toHaveBeenCalledOnce()
+  })
   it('cancels a queued render after stopping during token retrieval', async () => {
     let resolve!: (value: string) => void
     token.mockImplementation(() => new Promise<string>(done => { resolve = done }))

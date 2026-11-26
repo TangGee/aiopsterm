@@ -8,6 +8,12 @@ import type { GatewayDiagnostic, GatewayMessage, GatewayScreenSender } from './g
 const renderPath = '/api/v1/robot/card/bubble-workflow-card/render'
 export const infoflowRenderUrl = infoflowApiOrigin() + renderPath
 const callerName = 'aiopsterm_terminal_output'
+// Render literal terminal text without a fenced or indented Markdown code block.
+export const infoflowScreenText = (text: string): string => text.split('\n').map(line => line
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/[\\`*_{}[\]()#+.!|~=:-]/g, '\\$&')
+  .replace(/^(?: |\t)+/, indent => '&nbsp;'.repeat(indent.replace(/\t/g, '    ').length))
+).join('  \n')
 const ownerKey = (message: GatewayMessage) => JSON.stringify([message.accountId, message.tenantId, message.conversationType, message.conversationId, message.senderId])
 type Attempt = { id: string; state: 'pending' | 'succeeded' | 'failed'; created?: boolean; revision?: number }
 type Card = { owner: string; attempts: Attempt[] }
@@ -42,15 +48,13 @@ export const createInfoflowScreenSender = (options: {
     try {
       const token = await options.token()
       if (!await current()) throw new Error('IM_GATEWAY_INFOFLOW_CARD_CANCELLED')
-      const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), match => match[0].length + 1)))
       const receiver = { type: message.conversationType === 'group' ? 'group' as const : 'user' as const, id: message.conversationId }
       stage = 'card_render'
       const result = await renderInfoflowCard({
         card_id: cardId, card_type: 'general_form', card_instance_id: attempt.id,
         refresh_default_intermediate_state: false,
         receiver, caller: { caller_name: callerName, request_id: attempt.id },
-        question: '终端输出',
-        card: { components: [{ component_id: 'terminal_screen', type: 'text', text: `${fence}\n${text}\n${fence}` }], buttons: [] }
+        card: { components: [{ component_id: 'terminal_screen', type: 'text', text: infoflowScreenText(text) }], buttons: [] }
       }, { ...options, token, signal: options.queue.abort.signal })
       attempt.state = 'succeeded'
       attempt.created = result.created

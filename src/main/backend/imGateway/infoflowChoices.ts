@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { gatewayId, type AdapterQueue } from './adapterUtils'
-import { renderInfoflowCard } from './infoflowCardRender'
+import { renderInfoflowCard, type InfoflowCardComponent } from './infoflowCardRender'
 import { infoflowFailureFields } from './infoflowDiagnostics'
 import type { GatewayCard, GatewayDiagnostic, GatewayMessage } from './gatewayTypes'
 
@@ -8,7 +8,7 @@ const callerName = 'aiopsterm_terminal_choices'
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 const owner = (message: GatewayMessage) => JSON.stringify([message.provider, message.accountId, message.tenantId, message.conversationType, message.conversationId, message.senderId])
 type Attempt = { id: string; state: 'pending' | 'succeeded' | 'failed'; created?: boolean; revision?: number }
-type ChoiceCard = { id: string; message: GatewayMessage; attempts: Attempt[]; current: string; tokens: Set<string>; claimed?: string }
+type ChoiceCard = { id: string; message: GatewayMessage; attempts: Attempt[]; current: string; tokens: Set<string>; options: { label: string; token: string }[]; confirm?: string; claimed?: string }
 
 export const isInfoflowChoiceEvent = (value: unknown) => {
   const raw = record(value)
@@ -29,8 +29,11 @@ export const createInfoflowChoices = (options: {
         const previous = message.replyToMessageId ? cards.get(message.replyToMessageId) : undefined
         if (message.replyToMessageId && (!previous || owner(previous.message) !== owner(message))) throw new Error('IM_GATEWAY_INFOFLOW_CARD_TARGET_INVALID')
         const buttons = typeof value === 'string' ? [] : value.buttons
-        if (buttons.length > 6 || buttons.some(button => !/^[a-f0-9]{36}$/.test(button.token)) || new Set(buttons.map(button => button.token)).size !== buttons.length) throw new Error('IM_GATEWAY_INFOFLOW_CARD_BUTTONS_INVALID')
-        const card: ChoiceCard = previous || { id: `aiopsterm-choice-${randomUUID()}`, message: { ...message }, attempts: [], current: '', tokens: new Set() }
+        const selections = buttons.filter(button => button.kind === 'option').map((button, index) => ({ label: `${index + 1}. ${button.label}`, token: button.token }))
+        const actions = buttons.filter(button => button.kind !== 'option')
+        const confirm = selections.length ? randomBytes(18).toString('hex') : undefined
+        if (selections.length > 8 || actions.length + Number(Boolean(confirm)) > 6 || buttons.some(button => !/^[a-f0-9]{36}$/.test(button.token)) || new Set(buttons.map(button => button.token)).size !== buttons.length) throw new Error('IM_GATEWAY_INFOFLOW_CARD_BUTTONS_INVALID')
+        const card: ChoiceCard = previous || { id: `aiopsterm-choice-${randomUUID()}`, message: { ...message }, attempts: [], current: '', tokens: new Set(), options: [] }
         if (!previous) {
           while (cards.size >= 256) cards.delete(cards.keys().next().value!)
           cards.set(card.id, card)
@@ -43,20 +46,26 @@ export const createInfoflowChoices = (options: {
           const token = await options.token()
           if (options.queue.stopped) throw new Error('IM_GATEWAY_STOPPED')
           stage = 'card_render'
+          const components: InfoflowCardComponent[] = [{ component_id: 'selection_status', type: 'text', text: typeof value === 'string' ? value : value.text }]
+          if (selections.length) components.push({ component_id: 'terminal_choice', type: 'single-select', description: '选中一项后，点击确认选择。', options: selections.map(item => ({ value: item.label })) })
+          const renderedButtons = actions.map(button => ({ event_key: button.token, text: button.label }))
+          if (confirm) renderedButtons.unshift({ event_key: confirm, text: '确认选择' })
           const result = await renderInfoflowCard({
             card_id: card.id, card_type: 'general_form', card_instance_id: attempt.id,
             refresh_default_intermediate_state: false,
             receiver: { type: message.conversationType === 'group' ? 'group' : 'user', id: message.conversationId },
             caller: { caller_name: callerName, request_id: attempt.id },
             question: typeof value === 'string' ? '终端选择结果' : value.title,
-            card: { components: [{ component_id: 'selection_status', type: 'text', text: typeof value === 'string' ? value : value.text }], buttons: buttons.map(button => ({ event_key: button.token, text: button.label })) }
+            card: { components, buttons: renderedButtons }
           }, { ...options, token, signal: options.queue.abort.signal })
           if (options.queue.stopped) throw new Error('IM_GATEWAY_STOPPED')
           Object.assign(attempt, result, { state: 'succeeded' })
           card.current = attempt.id
-          card.tokens = new Set(buttons.map(button => button.token))
+          card.tokens = new Set(actions.map(button => button.token))
+          card.options = selections
+          card.confirm = confirm
           card.claimed = undefined
-          options.diagnostic?.('choice_card_rendered', { created: result.created, buttons: buttons.length })
+          options.diagnostic?.('choice_card_rendered', { created: result.created, buttons: renderedButtons.length, options: selections.length })
         } catch (error) {
           attempt.state = 'failed'
           options.diagnostic?.('card_failed', { stage, ...infoflowFailureFields(error) })
@@ -85,8 +94,27 @@ export const createInfoflowChoices = (options: {
         context.groupId !== undefined && (source.conversationType !== 'group' || gatewayId(context.groupId) !== source.conversationId) ||
         raw.FromUserId !== undefined && gatewayId(raw.FromUserId) !== source.senderId) return ignored('owner_mismatch')
       if (card.current !== instance) return ignored('stale_card_instance')
-      const token = record(context.submit).eventKey
-      if (typeof token !== 'string' || !card.tokens.has(token)) return ignored('unknown_choice')
+      const submit = record(context.submit)
+      const eventKey = submit.eventKey
+      if (typeof eventKey !== 'string') return ignored('unknown_choice')
+      let token = eventKey
+      if (card.confirm && token === card.confirm) {
+        const components = Array.isArray(submit.components) ? submit.components.map(record).filter(item => item.component_id === 'terminal_choice') : []
+        if (components.length !== 1 || components[0].type !== 'single-select') return ignored('invalid_selection')
+        const selected = components[0]
+        const indices = selected.selected_indices
+        const display = typeof selected.display === 'string' ? selected.display : Array.isArray(selected.display) && selected.display.length === 1 && typeof selected.display[0] === 'string' ? selected.display[0] : undefined
+        let index: number
+        if (indices !== undefined) {
+          if (!Array.isArray(indices) || indices.length !== 1 || !Number.isSafeInteger(indices[0])) return ignored('invalid_selection')
+          index = indices[0]
+        } else {
+          index = card.options.findIndex(option => option.label === display)
+        }
+        const option = card.options[index]
+        if (!option || selected.display !== undefined && display !== option.label) return ignored('invalid_selection')
+        token = option.token
+      } else if (!card.tokens.has(token)) return ignored('unknown_choice')
       const messageId = gatewayId(raw.MsgId)
       const time = raw.Time
       if (!messageId || typeof time !== 'number' || !Number.isSafeInteger(time) || time <= 0 ||

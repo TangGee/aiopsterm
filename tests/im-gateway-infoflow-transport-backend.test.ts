@@ -59,7 +59,7 @@ describe('Infoflow real SDK frame diagnostics', () => {
         caller: body.caller, receiver: body.receiver, card_info: { card_id: body.card_id, revision: bodies.length } } }))
     })
     const core = new GatewayCore({ state, policy: () => ({ allowedUserIds: ['user-id'], allowedGroupIds: ['44'], allowedAssetIds: ['all'], allowLocalTerminal: true }),
-      terminal: { list: async () => [{ panelId: 'panel', sessionId: 'session', title: 'Terminal', kind: 'local', connected: true, active: true }],
+      terminal: { list: async () => Array.from({ length: 8 }, (_, index) => ({ panelId: `panel-${index}`, sessionId: `session-${index}`, title: `Terminal ${index}`, kind: 'local' as const, connected: true, active: true })),
         write: vi.fn(), read: async () => '' }, choicePageSize: adapter.choicePageSize, reply: adapter.reply, audit: vi.fn() })
     receive.mockImplementation(message => core.receive(message))
     try {
@@ -67,21 +67,24 @@ describe('Infoflow real SDK frame diagnostics', () => {
         header: { msgtype: 'mixed', fromuserid: 'user-id', messageid: '20', servertime: Date.now() }, body: [{ type: 'AT', robotid: 99 }, { type: 'TEXT', content: '/sessions' }] } })
       await core.drain()
       const initial = bodies[0]
-      expect(initial.card.buttons[0].text).toContain('Terminal')
+      expect(initial.card.buttons[0].text).toBe('确认选择')
+      const select = initial.card.components.find((item: any) => item.component_id === 'terminal_choice')
+      expect(select.options).toHaveLength(8)
       const event = { EventType: 'TRIGGER', MsgType: 'text', agentId: '99', MsgId: 'interaction', CreateTime: String(Math.floor(Date.now() / 1000)), Time: Date.now(),
         ...(mode === 'group-envelope' ? { groupid: 44 } : {}),
         taskContext: { subscriptionType: 'infoflow.interaction.submit', cardInstanceId: initial.card_instance_id, cardId: initial.card_id,
           userId: 'user-id', ...(mode !== 'private' ? { groupId: '44' } : {}), receiver: initial.receiver,
-          caller: { callerName: initial.caller.caller_name, requestId: initial.caller.request_id }, submit: { eventKey: initial.card.buttons[0].event_key } } }
+          caller: { callerName: initial.caller.caller_name, requestId: initial.caller.request_id }, submit: { eventKey: initial.card.buttons[0].event_key, components: [{ component_id: 'terminal_choice', type: 'single-select', selected_indices: [7], display: [select.options[7].value] }] } } }
       await deliver(event)
       const click = receive.mock.calls.at(-1)![0]
-      expect(click.actionToken).toBe(initial.card.buttons[0].event_key)
+      expect(click.actionToken).toMatch(/^[a-f0-9]{36}$/)
+      expect(click.actionToken).not.toBe(initial.card.buttons[0].event_key)
       expect(Object.keys(JSON.parse(readFileSync(join(directory, 'state.json'), 'utf8')).receipts)).toHaveLength(2)
       await vi.advanceTimersByTimeAsync(3100); await core.drain()
-      expect(state.binding(gatewayConversationKey(click))).toEqual({ panelId: 'panel', sessionId: 'session' })
+      expect(state.binding(gatewayConversationKey(click))).toEqual({ panelId: 'panel-7', sessionId: 'session-7' })
       expect(bodies).toHaveLength(2)
       expect(bodies[1]).toMatchObject({ card_id: initial.card_id, card: { buttons: [] } })
-      expect(bodies[1].card.components[0].text).toContain('已绑定 Terminal')
+      expect(bodies[1].card.components[0].text).toContain('已绑定 Terminal 7')
       expect(bodies[1].card_instance_id).not.toBe(initial.card_instance_id)
       await deliver(event); await core.drain()
       expect(bodies).toHaveLength(2)

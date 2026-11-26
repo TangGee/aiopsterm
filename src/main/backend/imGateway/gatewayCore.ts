@@ -1,6 +1,7 @@
 import { keyDataForTerminal } from '@shared/terminalKeys'
 import { createHash, randomBytes } from 'crypto'
 import { setTimeout as settleTerminalInput } from 'node:timers/promises'
+import { gatewayScreenTail } from './gatewayScreenText'
 import { GatewayOutputRelay } from './gatewayOutputRelay'
 import { stripVTControlCharacters } from 'util'
 import type { ControlTerminalSummary } from '@shared/contracts/control'
@@ -67,7 +68,7 @@ export const gatewayHelp = '/sessions 选择终端列表\n/new 新建终端列�
 
 export const gatewayOutput = (text: string) => {
   const clean = stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').replace(/<at\b/gi, '< at')
-  return clean.length > 6000 ? `[仅显示末尾内容]\n${clean.slice(-6000)}` : clean
+  return gatewayScreenTail(clean)
 }
 export class GatewayCore {
   private active = true
@@ -149,7 +150,7 @@ export class GatewayCore {
     })
     return `已绑定 ${terminal.title}。直接发送文字即可输入并回车，输出会自动回传。/sessions 切换终端，/unbind 解除绑定。`
   }
-  private card(message: GatewayMessage, key: string, title: string, text: string, buttons: { label: string; command: string }[]): GatewayCard {
+  private card(message: GatewayMessage, key: string, title: string, text: string, buttons: { label: string; command: string; kind?: 'option' }[]): GatewayCard {
     const now = this.options.now?.() ?? Date.now()
     for (const [token, entry] of this.choices) if (entry.expires < now) this.choices.delete(token)
     while (this.choices.size + buttons.length > 2000) this.choices.delete(this.choices.keys().next().value!)
@@ -161,7 +162,7 @@ export class GatewayCore {
         ...(action === '/bind' ? { selectedSessionId: button.command.slice(6) } : {}) }
       this.choices.set(token, { key, command: button.command, expires: now + 600000, audit })
       this.options.audit('choice_created', message, action, audit)
-      return { label, token }
+      return { label, token, ...(button.kind ? { kind: button.kind } : {}) }
     }) }
   }
   async receive(message: GatewayMessage): Promise<void> {
@@ -238,7 +239,7 @@ export class GatewayCore {
       const pageSize = Math.max(1, Math.min(8, Math.floor(this.options.choicePageSize || 8)))
       const page = Math.max(0, Math.min(Math.floor(Number(argument)) || 0, Math.max(0, Math.ceil(entries.length / pageSize) - 1)))
       const start = Math.floor(page) * pageSize
-      const buttons = entries.slice(start, start + pageSize)
+      const buttons: { label: string; command: string; kind?: 'option' }[] = entries.slice(start, start + pageSize).map(entry => ({ ...entry, kind: 'option' }))
       if (start > 0) buttons.push({ label: '上一页', command: `${action} ${page - 1}` })
       if (start + pageSize < entries.length) buttons.push({ label: '下一页', command: `${action} ${page + 1}` })
       buttons.push({ label: action === '/sessions' ? '新建终端' : '已打开的终端', command: action === '/sessions' ? '/new' : '/sessions' })

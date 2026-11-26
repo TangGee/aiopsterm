@@ -1,8 +1,9 @@
+import { marked } from 'marked'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GatewayOutputRelay } from '../src/main/backend/imGateway/gatewayOutputRelay'
 import { publishTerminalOutput, subscribeTerminalOutput } from '../src/main/backend/terminal/terminalOutputEvents'
 import { AdapterQueue } from '../src/main/backend/imGateway/adapterUtils'
-import { createInfoflowScreenSender, infoflowRenderUrl } from '../src/main/backend/imGateway/infoflowScreen'
+import { createInfoflowScreenSender, infoflowRenderUrl, infoflowScreenText } from '../src/main/backend/imGateway/infoflowScreen'
 import type { GatewayMessage, GatewayScreenSender } from '../src/main/backend/imGateway/gatewayTypes'
 
 vi.mock('node:timers/promises', () => ({ setTimeout: (ms: number, _value: unknown, options: { signal: AbortSignal }) => new Promise<void>((resolve, reject) => {
@@ -96,7 +97,7 @@ describe('Infoflow screen cards', () => {
       await vi.advanceTimersByTimeAsync(3000)
       expect(request).toHaveBeenCalledTimes(3)
       expect(new Set([0, 1, 2].map(i => bodyAt(i).card_id)).size).toBe(1)
-      expect([0, 1, 2].map(i => bodyAt(i).card.components[0].text)).toEqual(['```\nWorking\n```', '```\nStill working\n```', '```\nFinished\n```'])
+      expect([0, 1, 2].map(i => bodyAt(i).card.components[0].text)).toEqual(['Working', 'Still working', 'Finished'])
       expect(diagnostic.mock.calls.filter(call => call[0] === 'card_rendered').map(call => call[1].created)).toEqual([true, false, false])
       expect(textSend).not.toHaveBeenCalled(); expect(failed).not.toHaveBeenCalled()
     } finally { relay.stop(); await relay.drain() }
@@ -129,7 +130,7 @@ describe('Infoflow screen cards', () => {
       expect(body.card.components).toHaveLength(1)
       expect(body.card.components[0]).toMatchObject({ component_id: 'terminal_screen', type: 'text' })
     }
-    expect(bodies[1].card.components[0].text).toBe('```\nsecond\n```')
+    expect(bodies[1].card.components[0].text).toBe('second')
     expect(request.mock.calls[0][0]).toBe(infoflowRenderUrl)
     expect(request.mock.calls[0][1]).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer-at_test', 'Content-Type': 'application/json; charset=utf-8' } })
   })
@@ -139,10 +140,20 @@ describe('Infoflow screen cards', () => {
     expect(await deliver('next interaction')).not.toBe(id)
     expect(request).toHaveBeenCalledTimes(3)
   })
-  it('preserves markdown-like terminal output within a complete code fence', async () => {
+  it('renders literal terminal content without code boxes, headings or active links', async () => {
     const text = '# Heading\n```\n  nested\n````\n[link](https://example.com)'
     await deliver(text)
-    expect(bodyAt(0).card.components[0].text).toBe('`````\n' + text + '\n`````')
+    const visible = bodyAt(0).card.components[0].text
+    expect(bodyAt(0).question).toBeUndefined()
+    expect(visible).not.toContain('```')
+    const html = await marked.parse(visible)
+    expect(html).not.toMatch(/<(pre|code|a|h1|blockquote|ul)\b/)
+    expect(html).toContain('# Heading')
+    expect(html).toContain('[link]')
+    expect(html.match(/<br>/g)).toHaveLength(4)
+    const indent = await marked.parse(infoflowScreenText('    code\n- item\n<at id="all"> & text'))
+    expect(indent).not.toMatch(/<(pre|code|at|ul)\b/)
+    expect(indent).toContain('&lt;at')
   })
   it('routes groups with their original string ID', async () => {
     await deliver('group screen', undefined, { ...message, conversationType: 'group', conversationId: '9223372036854775810' })
@@ -194,7 +205,7 @@ describe('Infoflow screen cards', () => {
     await vi.advanceTimersByTimeAsync(500)
     expect(request).toHaveBeenCalledTimes(2)
     release(); await second; await vi.advanceTimersByTimeAsync(500); await third
-    expect([bodyAt(1).card.components[0].text, bodyAt(2).card.components[0].text]).toEqual(['```\nsecond\n```', '```\nthird\n```'])
+    expect([bodyAt(1).card.components[0].text, bodyAt(2).card.components[0].text]).toEqual(['second', 'third'])
   })
   it('rechecks binding validity after queueing and after token acquisition', async () => {
     await deliver('first')

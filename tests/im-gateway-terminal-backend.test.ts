@@ -24,7 +24,7 @@ describe('gateway terminal control boundary', () => {
     const invoke = vi.fn(async () => ({ ok: true, data: { terminal: { sessionId: 'new' }, text: 'private output' } }))
     const port = createGatewayTerminalPort(invoke)
     await expect(port.read({ panelId: 'panel', sessionId: 'old' })).rejects.toThrow('READ_FAILED')
-    expect(invoke).toHaveBeenCalledWith('terminal.read_screen', { panelId: 'panel', sessionId: 'old', tailLines: 40 })
+    expect(invoke).toHaveBeenCalledWith('terminal.read_screen', { panelId: 'panel', sessionId: 'old', tailLines: 120 })
   })
   it('lists saved hosts without exposing credentials and creates a fresh SSH terminal', async () => {
     const terminal = { panelId: 'new-panel', sessionId: 'new-session', title: 'Host', connected: true, kind: 'ssh', assetId: 'asset' }
