@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FrameCodec, WSClient } from '@core-workspace/infoflow-sdk-nodejs'
+import { Client, FrameCodec, WSClient } from '@core-workspace/infoflow-sdk-nodejs'
 import { createInfoflowAdapter } from '../src/main/backend/imGateway/infoflowAdapter'
 import { configureRuntimeLog, writeRuntimeLog } from '../src/main/backend/app/runtimeLog'
-import { InfoflowDiagnosticLogger } from '../src/main/backend/imGateway/infoflowDiagnostics'
+import { InfoflowDiagnosticLogger, infoflowFailureFields } from '../src/main/backend/imGateway/infoflowDiagnostics'
 import type { GatewayAdapter, GatewayMessage } from '../src/main/backend/imGateway/gatewayTypes'
 
 let adapter: GatewayAdapter
@@ -28,6 +28,21 @@ beforeEach(async () => {
 })
 afterEach(() => { configureRuntimeLog(); adapter?.stop(); vi.restoreAllMocks(); vi.useRealTimers() })
 describe('Infoflow real SDK frame diagnostics', () => {
+  it.each([
+    { code: 'error', errcode: 40070, errmsg: 'private reason' },
+    { code: 'ok', data: { errcode: 40070, errmsg: 'private reason', token: 'private token' } }
+  ])('extracts the actual SDK business error code without exposing the response %j', async response => {
+    const logger = new InfoflowDiagnosticLogger(diagnostic)
+    const client = new Client({ appId: 'key', appSecret: 'private secret', agentId: '99', logger })
+    const httpClient = Reflect.get(client.im.message, 'httpClient')
+    const post = vi.spyOn(httpClient, 'post').mockResolvedValue(response)
+    const error = await client.im.message.sendToUser('tangyumin', 'private body').catch(value => value)
+    expect(post).toHaveBeenCalledWith('/app/message/send', { touser: 'tangyumin', msgtype: 'text', agentid: '99', text: { content: 'private body' } })
+    expect(error).toBeInstanceOf(Error)
+    expect(infoflowFailureFields(error)).toEqual({ platformCode: 40070 })
+    expect(diagnostic).toHaveBeenCalledWith('sdk_failed', expect.objectContaining({ platformCode: 40070 }))
+    expect(JSON.stringify(diagnostic.mock.calls)).not.toMatch(/private reason|private token|private secret|private body/)
+  })
   it('reports idle connection summaries and stops the timer on shutdown', async () => {
     expect(diagnostic).toHaveBeenCalledWith('transport_summary', expect.objectContaining({ state: 'connected', framesReceived: 0, eventsReceived: 0 }))
     diagnostic.mockClear()

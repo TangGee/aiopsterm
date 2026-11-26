@@ -88,6 +88,7 @@ describe('Infoflow gateway', () => {
   it('connects screen refresh to the renderer using the SDK access token', async () => {
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const body = JSON.parse(init!.body as string)
+      expect(body.receiver).toEqual({ type: 'user', id: 'user-id' })
       return new Response(JSON.stringify({ errcode: 0, data: {
         ok: true, recognized: true, updated: true, created: true,
         caller: body.caller, receiver: body.receiver, card_info: { card_id: body.card_id, revision: 1 }
@@ -146,8 +147,17 @@ describe('Infoflow gateway', () => {
     await vi.advanceTimersByTimeAsync(90000)
     expect(f.diagnostic).not.toHaveBeenCalled()
   })
-  it('separates the stable sender ID from the private reply username', () => {
-    expect(normalizeInfoflowMessage(event(direct()), '99')).toMatchObject({ senderId: 'user-id', conversationId: 'alice', messageId: 'private:alice:10', text: 'pwd' })
+  it('uses the stable sender account for both private authorization and replies', () => {
+    expect(normalizeInfoflowMessage(event(direct()), '99')).toMatchObject({ senderId: 'user-id', conversationId: 'user-id', messageId: 'private:user-id:10', text: 'pwd' })
+  })
+  it.each(['全王爱维斯', 'alice|bob', undefined])('replies to the sender account regardless of display name %s', async displayName => {
+    await fixture()
+    const raw = { ...direct(), FromUserId: 'tangyumin', FromUserName: displayName }
+    const message = normalizeInfoflowMessage(event(raw), '99')!
+    expect(message).toMatchObject({ senderId: 'tangyumin', conversationId: 'tangyumin', messageId: 'private:tangyumin:10' })
+    await adapter.reply(message, 'help text')
+    expect(sdk.user).toHaveBeenCalledWith('tangyumin', 'help text')
+    expect(normalizeInfoflowMessage(event({ ...raw, FromUserName: 'changed name' }), '99')?.messageId).toBe(message.messageId)
   })
   it('requires exact bot mentions and preserves large message IDs as strings', () => {
     expect(normalizeInfoflowMessage(event(group(), 'group'), '99')).toMatchObject({ messageId: 'group:44:9223372036854775810', text: '/sessions' })
@@ -156,7 +166,7 @@ describe('Infoflow gateway', () => {
     raw.message.body[0].robotid = 99; raw.eventtype = 'ALL_MESSAGE_FORWARD'
     expect(normalizeInfoflowMessage(event(raw, 'group'), '99')).toBeUndefined()
   })
-  it.each([{ FromUserName: 'alice|bob' }, { MsgId: '' }, { CreateTime: '' }, { agentid: 100 }, { FromUserId: '' }, { Content: {} }])('rejects ambiguous recipients and incomplete events %j', patch => {
+  it.each([{ FromUserId: 'alice|bob' }, { MsgId: '' }, { CreateTime: '' }, { agentid: 100 }, { FromUserId: '' }, { Content: {} }])('rejects ambiguous recipients and incomplete events %j', patch => {
     expect(normalizeInfoflowMessage(event({ ...direct(), ...patch }), '99')).toBeUndefined()
   })
   it('converts only a valid select command into a core action token', () => {
@@ -183,14 +193,14 @@ describe('Infoflow gateway', () => {
     const message = normalizeInfoflowMessage(event(direct()), '99')!
     const token = 'a'.repeat(36)
     await adapter.reply(message, { title: 'Select', text: 'Choose', buttons: [{ label: 'Local', token }] })
-    expect(sdk.user).toHaveBeenCalledWith('alice', expect.stringContaining(`/select ${token}`))
+    expect(sdk.user).toHaveBeenCalledWith('user-id', expect.stringContaining(`/select ${token}`))
     const image = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
     const pending = adapter.reply(message, { image, valid: async () => true })
     await vi.advanceTimersByTimeAsync(500); await pending
-    expect(sdk.user).toHaveBeenLastCalledWith('alice', { content: image.split(',')[1] }, 'image')
+    expect(sdk.user).toHaveBeenLastCalledWith('user-id', { content: image.split(',')[1] }, 'image')
     const invalid = adapter.reply(message, { image: 'not a png' })
     await vi.advanceTimersByTimeAsync(1000); await invalid
-    expect(sdk.user).toHaveBeenLastCalledWith('alice', expect.stringContaining('截图发送失败'))
+    expect(sdk.user).toHaveBeenLastCalledWith('user-id', expect.stringContaining('截图发送失败'))
   })
   it('never sends an image after its binding authorization expires', async () => {
     await fixture()

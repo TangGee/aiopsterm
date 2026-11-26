@@ -25,7 +25,8 @@ export const normalizeInfoflowMessage = (event: Parameters<EventCallback>[0], ac
   if (direct) {
     if (data.msgType !== 'text') return reject('unsupported_private_type')
     senderId = gatewayId(raw.FromUserId ?? raw.fromUserId)
-    conversationId = gatewayId(raw.FromUserName ?? raw.fromUserName)
+    // Private send APIs require the sender account, never the display name.
+    conversationId = senderId
     messageId = gatewayId(raw.MsgId ?? raw.msgId)
     createdAt = timestamp(raw.CreateTime ?? raw.createTime)
     text = raw.Content ?? raw.content

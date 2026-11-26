@@ -17,7 +17,7 @@
 - `telegramAdapter.ts`：Bot API 长轮询、明确提及校验、inline keyboard 身份和卡片 ID 验证、PNG 文件发送和原消息编辑。固定 HTTPS API，不跟随重定向；请求有超时和停止信号，Token 从不进入日志。启动检查 getMe 身份与已有 webhook，不覆盖其他接收配置。只有处理完一条更新才推进 offset；重启积压消息仍由核心时间窗口和持久化凭据过滤。网络故障延迟重试接收；发送没有幂等键，不自动重试可能已经成功的发送。
 - `infoflowSocket.ts`：为固定版本 SDK 的 EventDispatcher 补实例级 Node error listener，避免其第二次 error 分发造成未处理异常；不修改全局原型。用真实 SDK 回归该路径。每次建连设置 30 秒总期限并响应停止信号，迟到连接再次关闭。已连接后的端点重连失败由五秒状态检查补充重试，停用清理检查器。
 - `infoflowAdapter.ts`：使用 `@core-workspace/infoflow-sdk-nodejs` 0.1.7 的 Client/WSClient。Agent ID 用于消息发送，App Key 作为 SDK appId 用于鉴权。屏蔽 SDK 原始日志，仅将警告/错误转换为固定诊断类别；连接入口和所有回调检查停止状态，SDK 迟到连接完成后再次 disconnect。发送队列停止后拒绝新任务；已开始的 SDK 请求最多等待其超时，不保证撤回网络中已发出的请求。
-- 如流私聊保留 FromUserId 授权身份与 FromUserName 回复目标；拒绝含竖线的目标以避免 SDK 多收件人语义。群聊仅接受 MESSAGE_RECEIVE、当前 agentid 和明确 AT robotid，不处理全量转发；私聊缺少 MsgId 时以 accountId、发送者、回复目标、创建时间和正文的 SHA-256 作为保守去重 ID，同秒同文可能合并，哈希不保存正文。大整数消息 ID 必须以字符串保持精度，不接受不安全的数值 ID。选择列表输出 `/select <令牌>`，适配器将其规范化为 actionToken，仍由核心验证原用户/聊天和一次性消费，不绕过授权。
+- 如流私聊使用 FromUserId（兼容 fromUserId）作为授权身份、conversationId 和全部回复的收件人，FromUserName 仅是显示名，不参与路由或去重；拒绝含竖线的账号以避免 SDK 多收件人语义。群聊仅接受 MESSAGE_RECEIVE、当前 agentid 和明确 AT robotid，不处理全量转发；私聊缺少 MsgId 时以 accountId、发送者、回复目标、创建时间和正文的 SHA-256 作为保守去重 ID，同秒同文可能合并，哈希不保存正文。大整数消息 ID 必须以字符串保持精度，不接受不安全的数值 ID。选择列表输出 `/select <令牌>`，适配器将其规范化为 actionToken，仍由核心验证原用户/聊天和一次性消费，不绕过授权。
 - `adapterUtils.ts`：新适配器的发送队列、分段和 PNG 校验。Telegram 最小发送间隔一秒；如流私聊半秒，群消息发送后保留 3.1 秒间隔作为兼容旧接入的保守策略；新机器人平台限额与接口边界见下节。队列停止取消等待。图片发送排队后重新检查绑定授权；如流 PNG 上限小于 1 MiB，Telegram PNG 上限 8 MiB。
 - 如流通过 `infoflowScreen.ts` 实现 `sendScreen`，持续重绘以轻交互卡主动替换同一卡片，复用输出订阅约 3 秒的刷新节流，不再等待 4 秒静止。`GatewayScreenSender` 接收可选的发送有效性检查，排队及取得令牌后复核绑定和输出代次，停止时中止请求。Telegram sendScreen 将长屏幕截断到消息长度限制，编辑失败不回退为新消息。
 
@@ -90,7 +90,7 @@
 
 如流 SDK 在处理器异常后仍可能确认投递；本地持久化失败时网关拒绝操作并显示 `IM_GATEWAY_INFOFLOW_RECEIVE_FAILED`，不能保证平台重投。应先检查终端，再发送新消息，不能自动重放输入。
 
-SDK 原始日志关闭，避免请求对象、token 和消息正文进入日志。如流使用单个 `*` 订阅接收 SDK 事件，连接事件不计为消息；底层收包通过固定 SDK 日志入口累计帧数，DATA 帧记录 `data_frame`；心跳回调单独计数，连接成功及每 30 秒记录 `transport_summary`，停止或首次连接失败时清理定时器。计数只描述已观察到的流量，不作为连接存活或自动重连判据。消息事件在规范化前记录 `im.gateway.received`，拒绝时记录 `normalize_ignored` 固定原因。SDK 在分发前的警告/错误映射到 `sdk_warning/sdk_failed`；`infoflowDiagnostics.ts` 按已核对的 SDK 日志入口提取固定阶段、网络错误码白名单、HTTP 状态和数字平台错误码，忽略原始文本及其余参数。长连接入口响应与 REST/卡片请求分别记录失败阶段，禁止输出 SDK 原始参数。Manager 记录 `configured/connection/start_failed`，并通过 revision 阻止旧适配器回调污染日志。核心在身份字段验证后记录授权、时间、去重、队列容量的 `ignored` 原因，保留 `accepted/replied/operation_failed/reply_failed/output_failed` 的必要标识和操作名。诊断不改变授权、去重或消息执行规则，消息回执不回显原始异常。用户操作和日志解释集中见[IM 网关排障](../usage/im-gateway.md#如流已连接但没有回复)。
+SDK 原始日志关闭，避免请求对象、token 和消息正文进入日志。如流使用单个 `*` 订阅接收 SDK 事件，连接事件不计为消息；底层收包通过固定 SDK 日志入口累计帧数，DATA 帧记录 `data_frame`；心跳回调单独计数，连接成功及每 30 秒记录 `transport_summary`，停止或首次连接失败时清理定时器。计数只描述已观察到的流量，不作为连接存活或自动重连判据。消息事件在规范化前记录 `im.gateway.received`，拒绝时记录 `normalize_ignored` 固定原因。SDK 在分发前的警告/错误映射到 `sdk_warning/sdk_failed`；`infoflowDiagnostics.ts` 按已核对的 SDK 日志入口提取固定阶段、网络错误码白名单、HTTP 状态和数字平台错误码；业务错误兼容顶层 errcode、data.errcode 及 SDK 抛出的固定格式数字 errcode，忽略原始文本及其余参数。长连接入口响应与 REST/卡片请求分别记录失败阶段，禁止输出 SDK 原始参数。Manager 记录 `configured/connection/start_failed`，并通过 revision 阻止旧适配器回调污染日志。核心在身份字段验证后记录授权、时间、去重、队列容量的 `ignored` 原因，保留 `accepted/replied/operation_failed/reply_failed/output_failed` 的必要标识和操作名。诊断不改变授权、去重或消息执行规则，消息回执不回显原始异常。用户操作和日志解释集中见[IM 网关排障](../usage/im-gateway.md#如流已连接但没有回复)。
 
 ## 验证
 

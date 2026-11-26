@@ -16,7 +16,8 @@ export const infoflowFailureFields = (error: unknown): Record<string, string | n
   const detail = [value.code, cause.code, value.message, typeof error === 'string' ? error : ''].filter(item => typeof item === 'string').join(' ')
   const networkCode = networkCodes.find(code => new RegExp(`\\b${code}\\b`).test(detail))
   const httpStatus = numericCode(response.status ?? value.status)
-  const platformCode = numericCode(body.errcode ?? body.code ?? value.errcode)
+  const sdkCode = /^InfoFlow API Error: [\s\S]* \(errcode: (-?\d{1,12})\)$/.exec(typeof value.message === 'string' ? value.message : '')?.[1]
+  const platformCode = numericCode(record(body.data).errcode ?? body.errcode ?? body.code ?? value.errcode ?? sdkCode)
   const fields: Record<string, string | number | boolean> = {}
   if (networkCode) fields.networkCode = networkCode
   if (httpStatus !== undefined && httpStatus >= 100 && httpStatus <= 599) fields.httpStatus = httpStatus
@@ -48,7 +49,7 @@ export class InfoflowDiagnosticLogger extends Logger {
     const status = /^(?:Error HTTP Status: |HTTP )(\d{3})\b/.exec(text) || /\bHTTP (\d{3})\b/.exec(typeof details.errorMessage === 'string' ? details.errorMessage : '')
     if (status) Object.assign(fields, { httpStatus: Number(status[1]) })
     const body = text === 'Error Response Data:' || text === 'Full response:' ? jsonRecord(args[0]) : stage === 'auth' ? details : {}
-    const platformCode = numericCode(body.errcode ?? body.code)
+    const platformCode = numericCode(record(body.data).errcode ?? body.errcode ?? body.code)
     if (platformCode !== undefined) Object.assign(fields, { platformCode })
     if (stage === 'auth' && body.code !== undefined) Object.assign(fields, { reason: 'auth_response_rejected' })
     this.diagnostic?.('sdk_failed', fields)
