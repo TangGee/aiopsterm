@@ -26,6 +26,7 @@
     "tests/im-gateway-feishu-backend.test.ts",
     "tests/im-gateway-telegram-backend.test.ts",
     "tests/im-gateway-infoflow-backend.test.ts",
+    "tests/im-gateway-infoflow-transport-backend.test.ts",
     "tests/im-gateway-platforms-backend.test.ts",
     "tests/im-gateway-terminal-backend.test.ts",
     "tests/files-transfer-endpoint.test.ts",

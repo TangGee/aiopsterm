@@ -32,6 +32,12 @@ const jsonRecord = (value: unknown) => {
 }
 
 export class InfoflowDiagnosticLogger extends Logger {
+  private framesReceived = 0
+  private businessFrames = 0
+  private controlFrames = 0
+  private responseFrames = 0
+  private lastFrameAt = 0
+  snapshot() { return { framesReceived: this.framesReceived, businessFrames: this.businessFrames, controlFrames: this.controlFrames, responseFrames: this.responseFrames, lastFrameAt: this.lastFrameAt } }
   constructor(private diagnostic?: GatewayDiagnostic) { super() }
   // Never forward SDK log text or arguments: they include credentials and message bodies.
   override error(message?: unknown, ...args: unknown[]) {
@@ -54,7 +60,17 @@ export class InfoflowDiagnosticLogger extends Logger {
   }
   override info(message?: unknown, ...args: unknown[]) {
     // The SDK reports endpoint HTTP and business responses at info level, even on failure.
-    if (message === '  响应状态:') {
+    if (message === '[handleMessage] 收到原始数据, 长度:') {
+      this.framesReceived += 1
+      this.lastFrameAt = Date.now()
+    } else if (message === '[handleMessage] 处理 DATA 帧, 准备分发事件') {
+      this.businessFrames += 1
+      this.diagnostic?.('data_frame', { count: this.businessFrames })
+    } else if (message === '[handleMessage] 处理 CONTROL 帧') {
+      this.controlFrames += 1
+    } else if (message === '[handleMessage] 处理 RESPONSE 帧') {
+      this.responseFrames += 1
+    } else if (message === '  响应状态:') {
       const httpStatus = numericCode(args[0])
       if (httpStatus !== undefined && httpStatus >= 100 && httpStatus <= 599) this.diagnostic?.('endpoint_response', { stage: 'endpoint', httpStatus })
     } else if (message === '  响应 Body:') {

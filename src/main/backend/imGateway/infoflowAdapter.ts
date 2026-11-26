@@ -63,6 +63,13 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
   const apiOrigin = infoflowApiOrigin(context.apiDomain)
   const client = new Client({ appId: context.appKey || '', appSecret: context.secret, agentId: context.accountId, baseUrl: `${apiOrigin}/api/v1`, timeout: 15000, logger })
   const ws = createInfoflowSocket({ appId: context.appKey || '', appSecret: context.secret, logger, baseUrl: apiOrigin, endpointTimeout: 15000, wsGateway: 'infoflow-open-gateway.baidu.com' }, queue.abort.signal)
+  let diagnostics: ReturnType<typeof setInterval> | undefined
+  let heartbeats = 0
+  let lastHeartbeatAt = 0
+  let eventsReceived = 0
+  const reportTransport = () => {
+    if (!queue.stopped) context.diagnostic?.('transport_summary', { state: ws.getState(), ...logger.snapshot(), heartbeats, lastHeartbeatAt, eventsReceived })
+  }
   let reconnect: ReturnType<typeof setInterval> | undefined
   const send = async (message: GatewayMessage, text: string) => {
     for (const chunk of textChunks(text, 1800)) await queue.run(async () => {
@@ -80,13 +87,15 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
     async start(receive) {
       context.diagnostic?.('transport', { apiOrigin, wsGateway: 'infoflow-open-gateway.baidu.com' })
       context.connection('connecting')
-      ws.on('connected', () => { if (queue.stopped) ws.disconnect(); else context.connection('connected') })
+      ws.on('connected', () => { if (queue.stopped) ws.disconnect(); else { context.connection('connected'); reportTransport() } })
       ws.on('disconnected', () => { if (!queue.stopped) context.connection('reconnecting') })
+      ws.on('heartbeat', () => { if (!queue.stopped) { heartbeats += 1; lastHeartbeatAt = Date.now() } })
       ws.on('error', () => { if (!queue.stopped) context.connection('error', 'IM_GATEWAY_INFOFLOW_CONNECTION_FAILED') })
       const handle = async (event: Parameters<EventCallback>[0]) => {
         if (queue.stopped) return
         if (!event?.data || !('chatType' in event.data)) return
         const chatType = event.data.chatType === 'private' ? 'private' : event.data.chatType === 'group' ? 'group' : 'unknown'
+        eventsReceived += 1
         context.diagnostic?.('received', { chatType })
         const message = normalizeInfoflowMessage(event, context.accountId, reason => context.diagnostic?.('normalize_ignored', { chatType, reason }))
         if (message) {
@@ -96,6 +105,8 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
       }
       // A single wildcard handler also exposes unsupported events without duplicate delivery.
       ws.on('*', handle)
+      diagnostics = setInterval(reportTransport, 30000)
+      diagnostics.unref?.()
       try {
         await ws.connect()
         if (queue.stopped) return
@@ -106,9 +117,9 @@ export const createInfoflowAdapter: GatewayAdapterFactory = context => {
           void ws.connect().catch(() => { if (!queue.stopped) context.connection('reconnecting', 'IM_GATEWAY_INFOFLOW_CONNECTION_FAILED') })
         }, 5000)
         reconnect.unref?.()
-      } catch { throw new Error('IM_GATEWAY_INFOFLOW_CONNECTION_FAILED') }
+      } catch { if (diagnostics) clearInterval(diagnostics); throw new Error('IM_GATEWAY_INFOFLOW_CONNECTION_FAILED') }
     },
-    stop() { queue.stop(); if (reconnect) clearInterval(reconnect); ws.disconnect() },
+    stop() { queue.stop(); if (diagnostics) clearInterval(diagnostics); if (reconnect) clearInterval(reconnect); ws.disconnect() },
     send,
     async reply(message, value) {
       if (typeof value === 'string') return send(message, value)

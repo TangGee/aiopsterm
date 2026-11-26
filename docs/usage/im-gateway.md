@@ -122,6 +122,14 @@ App Secret 使用操作系统凭据加密保存，不返回设置页、不进入
 - `networkCode: ENOTFOUND/EAI_AGAIN` 或 `dnsFailure: true`：DNS 问题；`ECONNREFUSED` 为连接拒绝，`ECONNRESET` 为连接重置，`timeout: true` 或超时错误码表示超时。
 - `httpStatus`：SDK 或请求层提供的 HTTP 状态，如 401/403/502；`platformCode` 只记录可安全解析的数字平台错误码。没有提供结构化状态的 SDK 错误仅记录阶段与固定类别，不保留原始异常、HTTP 请求体或响应正文。未知字符串错误码不原样输出。
 
+包含底层收包诊断的版本在连接成功时以及运行中每 30 秒记录 `transport_summary`，无需再次发送消息。计数从本次适配器启动累计，重新保存配置后归零；`framesReceived` 是 SDK 接收的 WebSocket 帧数，`businessFrames` 是其中 DATA 业务帧数，`controlFrames` 是控制帧数，`heartbeats` 是解析出的 pong 心跳数，`eventsReceived` 是交给业务处理器的消息/群事件数。`lastFrameAt`、`lastHeartbeatAt` 是毫秒时间戳，0 表示尚未观察到。收到业务帧会立即产生 `data_frame`，不记录帧内容。停用后不再输出定期摘要。
+
+- `heartbeats` 增长而 `businessFrames` 一直为 0：连接收到心跳，但尚未观察到业务帧，优先核对平台事件投递、目标机器人和其他接收实例。
+- `businessFrames` 增长而 `eventsReceived` 不增长：检查 `sdk_warning/sdk_failed`；数据可能在 SDK 中被忽略（例如验证挑战、缺少消息类型）或解析失败。
+- `eventsReceived` 增长：继续按 `normalize_ignored/ignored/accepted/reply_failed` 定位。
+- 只看到 `state: connected` 但所有计数不增长，不代表连接仍健康；心跳间隔由服务端决定，短时间没有心跳不能单独证明断线。需比较连续摘要和重连日志。
+- `enabled:true` 后超过 30 秒连摘要都没有：核对是否使用包含该诊断的安装包、是否随后停用，以及进程和日志文件是否继续更新。
+
 如果完全找不到 `im.gateway`，先在正在使用的应用中通过“设置 > 关于 > 打开日志目录”定位 `aiopsterm-runtime.log`，同时检查 `.1`、`.2`、`.3` 轮转备份。它不是前端开发者控制台或 `electron-preview.log`；这些 info/warn 事件不依赖“调试日志”开关。在 IM 设置中“保存并应用”会再次记录 `configured`，无需等待机器人消息。若日志文件没有更新，需排查目录写入权限、磁盘空间或进程标准错误中的 `[aiopsterm runtime log] failed to write log entry`。
 
 升级后仍无诊断日志时，还需核对实际运行的安装包。单实例机制会在旧进程存在时唤起旧窗口并退出新进程，双击下载的新 AppImage 不等于完成进程更新。同版本的排查包不能只用 `0.1.4` 区分，应核对完整文件名和 SHA-256；在妥善处理当前终端任务后退出旧应用，再运行所下载的新文件。缺少远端机器的运行文件和日志证据时，不把旧进程、路径错误或平台未投递中的任一种当作已确认根因。

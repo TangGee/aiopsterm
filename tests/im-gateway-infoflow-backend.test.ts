@@ -142,6 +142,9 @@ describe('Infoflow gateway', () => {
     await vi.advanceTimersByTimeAsync(30000)
     expect((await pending).message).toBe('IM_GATEWAY_INFOFLOW_CONNECTION_FAILED')
     expect(sdk.disconnect).toHaveBeenCalled()
+    f.diagnostic.mockClear()
+    await vi.advanceTimersByTimeAsync(90000)
+    expect(f.diagnostic).not.toHaveBeenCalled()
   })
   it('separates the stable sender ID from the private reply username', () => {
     expect(normalizeInfoflowMessage(event(direct()), '99')).toMatchObject({ senderId: 'user-id', conversationId: 'alice', messageId: 'private:alice:10', text: 'pwd' })

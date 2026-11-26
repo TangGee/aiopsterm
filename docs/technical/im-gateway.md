@@ -90,7 +90,7 @@
 
 如流 SDK 在处理器异常后仍可能确认投递；本地持久化失败时网关拒绝操作并显示 `IM_GATEWAY_INFOFLOW_RECEIVE_FAILED`，不能保证平台重投。应先检查终端，再发送新消息，不能自动重放输入。
 
-SDK 原始日志关闭，避免请求对象、token 和消息正文进入日志。如流使用单个 `*` 订阅接收 SDK 事件，连接事件不计为消息；消息事件在规范化前记录 `im.gateway.received`，拒绝时记录 `normalize_ignored` 固定原因。SDK 在分发前的警告/错误映射到 `sdk_warning/sdk_failed`；`infoflowDiagnostics.ts` 按已核对的 SDK 日志入口提取固定阶段、网络错误码白名单、HTTP 状态和数字平台错误码，忽略原始文本及其余参数。长连接入口响应与 REST/卡片请求分别记录失败阶段，禁止输出 SDK 原始参数。Manager 记录 `configured/connection/start_failed`，并通过 revision 阻止旧适配器回调污染日志。核心在身份字段验证后记录授权、时间、去重、队列容量的 `ignored` 原因，保留 `accepted/replied/operation_failed/reply_failed/output_failed` 的必要标识和操作名。诊断不改变授权、去重或消息执行规则，消息回执不回显原始异常。用户操作和日志解释集中见[IM 网关排障](../usage/im-gateway.md#如流已连接但没有回复)。
+SDK 原始日志关闭，避免请求对象、token 和消息正文进入日志。如流使用单个 `*` 订阅接收 SDK 事件，连接事件不计为消息；底层收包通过固定 SDK 日志入口累计帧数，DATA 帧记录 `data_frame`；心跳回调单独计数，连接成功及每 30 秒记录 `transport_summary`，停止或首次连接失败时清理定时器。计数只描述已观察到的流量，不作为连接存活或自动重连判据。消息事件在规范化前记录 `im.gateway.received`，拒绝时记录 `normalize_ignored` 固定原因。SDK 在分发前的警告/错误映射到 `sdk_warning/sdk_failed`；`infoflowDiagnostics.ts` 按已核对的 SDK 日志入口提取固定阶段、网络错误码白名单、HTTP 状态和数字平台错误码，忽略原始文本及其余参数。长连接入口响应与 REST/卡片请求分别记录失败阶段，禁止输出 SDK 原始参数。Manager 记录 `configured/connection/start_failed`，并通过 revision 阻止旧适配器回调污染日志。核心在身份字段验证后记录授权、时间、去重、队列容量的 `ignored` 原因，保留 `accepted/replied/operation_failed/reply_failed/output_failed` 的必要标识和操作名。诊断不改变授权、去重或消息执行规则，消息回执不回显原始异常。用户操作和日志解释集中见[IM 网关排障](../usage/im-gateway.md#如流已连接但没有回复)。
 
 ## 验证
 
@@ -139,3 +139,5 @@ npm run build
 `tests/im-gateway-input-backend.test.ts` 覆盖独立提交时序、跨越原 2048/4096 字符边界的长文本完整转发、多行粘贴、按键与仅输入语义、权限撤销/断连/绑定变化、消息顺序、重复投递及写入失败。核心、IPC、终端端口和输出回传测试保留完整输入字节及目标会话检查。
 
 2026-11-15 在本机 Codex CLI 0.167.0 的真实 PTY 中复现了同批文字与 CR 不提交、间隔 200 ms 分开发送后提交的差异。此验证不代表所有交互程序或所有远程网络条件均已覆盖。
+
+底层诊断回归见 `tests/im-gateway-infoflow-transport-backend.test.ts`：只替换网络握手，实际运行 SDK 的 Protobuf 编解码、控制帧/业务帧分发与消息规范化；覆盖空闲摘要、心跳、业务消息只交付一次、SDK 未分发数据、畸形帧、停止清理及运行日志脱敏后的计数保留。
