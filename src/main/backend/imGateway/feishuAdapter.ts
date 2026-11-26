@@ -33,13 +33,13 @@ export const feishuGatewayCard = (card: GatewayCard) => ({
     ...card.buttons.map(button => ({ tag: 'action', actions: [{ tag: 'button', text: { tag: 'plain_text', content: button.label }, value: { gateway_token: button.token }, type: 'default' }] }))
   ]
 })
-export const feishuTerminalScreenCard = (text: string) => {
+export const feishuTerminalScreenCard = (text: string, receiveId = '', uuid = '') => {
   const card = (content: string) => ({
     config: { wide_screen_mode: true, update_multi: true },
     elements: [{ tag: 'div', text: { tag: 'plain_text', content } }]
   })
-  // Fit the complete serialized card to the platform budget, preserving Unicode.
-  const fits = (content: string) => Buffer.byteLength(JSON.stringify(card(content)), 'utf8') <= 30000
+  // Include both JSON encodings and the create envelope; patches are smaller.
+  const fits = (content: string) => Buffer.byteLength(JSON.stringify({ msg_type: 'interactive', receive_id: receiveId, uuid, content: JSON.stringify(card(content)) }), 'utf8') <= 30000
   if (fits(text)) return card(text)
   const chars = Array.from(text)
   const notice = '[仅显示末尾内容]\n'
@@ -83,7 +83,7 @@ export const createFeishuAdapter: GatewayAdapterFactory = ({ accountId, secret, 
       while (cards.size + content.buttons.length > 2000) cards.delete(cards.keys().next().value!)
       for (const button of content.buttons) cards.set(button.token, { message, expires: Date.now() + 600000 })
     }
-    const data = { msg_type: image ? 'image' : requireMessageId || typeof content !== 'string' ? 'interactive' : 'text', content: JSON.stringify(image ? {} : requireMessageId ? feishuTerminalScreenCard(content as string) : typeof content === 'string' ? { text: content } : feishuGatewayCard(content as GatewayCard)), uuid }
+    const data = { msg_type: image ? 'image' : requireMessageId || typeof content !== 'string' ? 'interactive' : 'text', content: JSON.stringify(image ? {} : requireMessageId ? feishuTerminalScreenCard(content as string, message.conversationId, uuid) : typeof content === 'string' ? { text: content } : feishuGatewayCard(content as GatewayCard)), uuid }
     const sending = replyQueue.catch(() => {}).then(async () => {
       if (image) {
         if (image.image.length > 8 * 1024 * 1024 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(image.image)) throw new Error('FEISHU_IMAGE_INVALID')

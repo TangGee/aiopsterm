@@ -96,10 +96,26 @@ describe('Feishu adapter', () => {
     expect(content.length).toBeGreaterThan(6000)
     expect(Buffer.byteLength(JSON.stringify(card), 'utf8')).toBeLessThanOrEqual(30000)
     expect(content.endsWith('final line')).toBe(true)
-    const overhead = Buffer.byteLength(JSON.stringify(feishuTerminalScreenCard('')), 'utf8')
-    if (Buffer.byteLength(JSON.stringify(text), 'utf8') - 2 + overhead <= 30000) expect(content).toBe(text)
+    if (unit === 'A') expect(content).toBe(text)
     else expect(content.startsWith('[仅显示末尾内容]\n')).toBe(true)
     expect(content).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+  it('fits long escaped screens to complete create and patch requests while preserving the original card', async () => {
+    const adapter = await createFeishuAdapter({ accountId: appId, secret: 'secret', connection: vi.fn() })
+    const message = normalizeFeishuMessage(event(), appId)!
+    const screen = ('"\\' + '\n').repeat(12000) + 'newest'
+    const id = await adapter.sendScreen!(message, screen)
+    await adapter.sendScreen!(message, screen, id)
+    for (const data of [sdk.create.mock.calls[0][0].data, sdk.patch.mock.calls[0][0].data]) {
+      expect(Buffer.byteLength(JSON.stringify(data), 'utf8')).toBeLessThanOrEqual(30000)
+      const retained = JSON.parse(data.content).elements[0].text.content
+      expect(retained).toMatch(/^\[仅显示末尾内容\]\n/)
+      expect(retained.endsWith('newest')).toBe(true)
+    }
+    expect(sdk.create).toHaveBeenCalledOnce()
+    expect(sdk.patch).toHaveBeenCalledOnce()
+    expect(sdk.patch.mock.calls[0][0].path.message_id).toBe(id)
+    adapter.stop()
   })
   it('does not recreate output messages when card updates are rejected', async () => {
     const adapter = await createFeishuAdapter({ accountId: appId, secret: 'secret', connection: vi.fn() })
