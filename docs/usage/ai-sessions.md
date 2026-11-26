@@ -4,6 +4,8 @@ For the task-oriented workflow, including project-file review and notification s
 
 The `AI 会话` module is the left-side index for managed coding-agent sessions. It keeps row double-click focused on the existing terminal behavior: locate the owning terminal when it is open, or restore a restorable idle/history session by writing its resume command into a local terminal.
 
+Google Antigravity App, IDE and CLI can report live session activity through the installer. See [Antigravity setup and current limits](antigravity.md); native desktop conversation control and offline history import are not included.
+
 Local history import scans supported agent stores without a fixed recent-session cap, so older projects and child conversations remain available after refresh instead of being hidden behind a global count limit.
 
 Child/internal conversations imported from vibe-coding tools are review-only. They appear indented under their parent session when the local agent store exposes a parent id; only unparented child rows fall back to a separate `未归属子会话` branch. Child rows use lighter styling and omit main-session status metadata such as project path, git branch, and approval state. These rows can open `打开会话内容`, but they cannot be resumed or hibernated because they are not valid top-level agent sessions.

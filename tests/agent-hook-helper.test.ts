@@ -113,6 +113,126 @@ const runHelper = (args: string[], input: string | Buffer, env: NodeJS.ProcessEn
   })
 
 describe('aiopsterm agent hook helper', () => {
+  const antigravityPayload = (variant = 'antigravity') => ({
+    conversationId: 'conversation-a',
+    workspacePaths: ['/work/antigravity-project', '/work/second-project'],
+    transcriptPath: `/home/test/.gemini/${variant}/brain/conversation-a/.system_generated/logs/transcript.jsonl`,
+    lastUserInput: 'Fix the failing test'
+  })
+
+  it.each(['antigravity', 'antigravity-ide'])('tracks external %s without borrowing a launcher terminal', async (variant) => {
+    const server = await startSocketServer()
+    try {
+      const result = await runHelper(['--source', 'antigravity', '--event', 'SessionStart', '--external-socket', server.socketPath],
+        JSON.stringify(antigravityPayload(variant)), {
+          ...process.env, AIOPSTERM_MANAGED_TERMINAL: '1', AIOPSTERM_AGENT_SOCKET_PATH: server.socketPath,
+          AIOPSTERM_PANEL_ID: 'launcher-panel', AIOPSTERM_TERMINAL_SESSION_ID: 'launcher-terminal',
+          AIOPSTERM_WORKSPACE_ID: 'launcher-workspace', AIOPSTERM_AGENT_PID: '1234'
+        })
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout)).toEqual({})
+      expect(server.received).toHaveLength(1)
+      expect(server.received[0]).toMatchObject({ source: 'antigravity', event: 'session_start', sessionId: 'conversation-a',
+        cwd: '/work/antigravity-project', summary: 'Fix the failing test', agentLifecycle: 'running', restorable: false })
+      for (const key of ['terminalSessionId', 'panelId', 'workspaceId', 'processId', 'parentProcessId', 'launchCommand', 'resumeCommand']) {
+        expect(server.received[0]).not.toHaveProperty(key)
+      }
+    } finally { await server.close() }
+  })
+
+  it('binds managed Antigravity CLI and generates the documented conversation resume command', async () => {
+    const server = await startSocketServer()
+    try {
+      const result = await runHelper(['--source', 'antigravity', '--event', 'PreInvocation'], JSON.stringify(antigravityPayload('antigravity-cli')), {
+        ...process.env, AIOPSTERM_MANAGED_TERMINAL: '1', AIOPSTERM_AGENT_SOCKET_PATH: server.socketPath,
+        AIOPSTERM_PANEL_ID: 'cli-panel', AIOPSTERM_TERMINAL_SESSION_ID: 'cli-terminal'
+      })
+      expect(result.code).toBe(0)
+      expect(server.received[0]).toMatchObject({ event: 'lifecycle', agentLifecycle: 'running', restorable: true,
+        terminalSessionId: 'cli-terminal', panelId: 'cli-panel', launchCommand: 'agy' })
+      const modulePath = '../src/main/backend/agent/agentSessionNormalization'
+      const { normalizeAiAgentSessionEventInput } = await import(modulePath)
+      expect(normalizeAiAgentSessionEventInput(server.received[0])).toMatchObject({ ok: true,
+        data: { resumeCommand: "cd '/work/antigravity-project' && agy --conversation 'conversation-a'", restorable: true } })
+    } finally { await server.close() }
+  })
+
+  it.each([
+    ['PreInvocation', {}, 'lifecycle', 'running', {}],
+    ['PostInvocation', {}, 'lifecycle', 'running', {}],
+    ['PreToolUse', { toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, stepIdx: 0 }, 'lifecycle', 'running', { decision: 'allow' }],
+    ['PreToolUse', { toolCall: { name: 'ask_question', args: { questions: [{ question: 'Which project?' }] } } }, 'lifecycle', 'needsInput', { decision: 'allow' }],
+    ['PreToolUse', { toolCall: { name: 'ask_permission', args: {} } }, 'lifecycle', 'needsInput', { decision: 'allow' }],
+    ['PostToolUse', { toolCall: { name: 'ask_permission', args: {} } }, 'lifecycle', 'running', {}],
+    ['PostToolUse', { error: 'exit status 1' }, 'lifecycle', 'running', {}],
+    ['Stop', { fullyIdle: false }, 'lifecycle', 'running', { decision: 'allow' }],
+    ['Stop', {}, 'lifecycle', 'running', { decision: 'allow' }],
+    ['Stop', { fullyIdle: true, terminationReason: 'model_stop' }, 'stop', 'idle', { decision: 'allow' }],
+    ['Stop', { fullyIdle: true, error: 'model failed', terminationReason: 'error' }, 'stop', 'idle', { decision: 'allow' }]
+  ])('maps Antigravity %s with %j without claiming early completion or changing permissions', async (hook, extra, event, lifecycle, output) => {
+    const server = await startDecisionSocketServer({ ok: true, agentOutput: { decision: 'auto_approve' } })
+    try {
+      const result = await runHelper(['--source', 'antigravity', '--event', String(hook), '--external-socket', server.socketPath],
+        JSON.stringify({ ...antigravityPayload(), ...(extra as object) }), { ...process.env, AIOPSTERM_MANAGED_TERMINAL: '0' })
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout)).toEqual(output)
+      expect(server.received[0]).toMatchObject({ event, agentLifecycle: lifecycle, actionable: false, waitForDecision: false })
+      if ('error' in extra) expect(server.received[0]).toMatchObject({ summary: extra.error })
+      if ('stepIdx' in extra) expect(server.received[0]).toMatchObject({ summary: 'run_command: npm test', requestId: 'conversation-a:step:0' })
+    } finally { await server.close() }
+  })
+
+  it('requires explicit external opt-in and keeps other agents restricted to managed terminals', async () => {
+    const server = await startSocketServer()
+    try {
+      for (const args of [
+        ['--source', 'antigravity', '--event', 'SessionStart'],
+        ['--source', 'codex', '--event', 'SessionStart', '--external-socket', server.socketPath]
+      ]) {
+        const result = await runHelper(args, JSON.stringify(antigravityPayload()), {
+          ...process.env, AIOPSTERM_MANAGED_TERMINAL: '0', AIOPSTERM_AGENT_SOCKET_PATH: server.socketPath
+        })
+        expect(result.code).toBe(0)
+      }
+      expect(server.received).toHaveLength(0)
+    } finally { await server.close() }
+  })
+
+  it.each(['external-cli', 'unknown-path', 'mismatched-conversation'])('keeps %s detached from managed terminal ownership', async (variant) => {
+    const server = await startSocketServer()
+    try {
+      const payload = antigravityPayload('antigravity-cli')
+      if (variant === 'unknown-path') payload.transcriptPath = '/custom/transcript.jsonl'
+      if (variant === 'mismatched-conversation') payload.conversationId = 'conversation-b'
+      await runHelper(['--source', 'antigravity', '--event', 'PreInvocation', '--external-socket', server.socketPath], JSON.stringify(payload), {
+        ...process.env, AIOPSTERM_MANAGED_TERMINAL: variant === 'external-cli' ? '0' : '1',
+        AIOPSTERM_AGENT_SOCKET_PATH: server.socketPath, AIOPSTERM_PANEL_ID: 'unrelated-panel', AIOPSTERM_TERMINAL_SESSION_ID: 'unrelated-terminal'
+      })
+      expect(server.received).toHaveLength(1)
+      expect(server.received[0]).not.toHaveProperty('terminalSessionId')
+      expect(server.received[0]).not.toHaveProperty('panelId')
+      expect(server.received[0]).toHaveProperty('restorable', variant === 'external-cli')
+    } finally { await server.close() }
+  })
+
+  it('fails open with native policy when the app is closed or hooks are disabled', async () => {
+    for (const disabled of ['0', '1']) {
+      const result = await runHelper(['--source', 'antigravity', '--event', 'PreToolUse', '--external-socket', testSocketPath('absent-antigravity')],
+        JSON.stringify(antigravityPayload()), { ...process.env, AIOPSTERM_MANAGED_TERMINAL: '0', AIOPSTERM_AGENT_HOOK_DISABLED: disabled })
+      expect(result.code).toBe(0)
+      expect(JSON.parse(result.stdout)).toEqual({ decision: 'allow' })
+    }
+  })
+
+  it('rejects missing conversation identity instead of substituting a terminal id', async () => {
+    const server = await startSocketServer()
+    try {
+      await runHelper(['--source', 'antigravity', '--event', 'SessionStart', '--external-socket', server.socketPath], '{}', {
+        ...process.env, AIOPSTERM_MANAGED_TERMINAL: '0', AIOPSTERM_TERMINAL_SESSION_ID: 'wrong-session'
+      })
+      expect(server.received).toHaveLength(0)
+    } finally { await server.close() }
+  })
   it.each([
     ['kimi-code', 'Kimi Code · project'],
     ['deepseek-harness', 'DeepSeek Harness · project']

@@ -122,6 +122,15 @@ export const hookDefinitions: AgentHookDefinition[] = [
     ]
   },
   {
+    source: 'antigravity',
+    label: 'Google Antigravity',
+    binaryName: 'agy',
+    configDirName: '.gemini/config',
+    configFileName: 'hooks.json',
+    events: ['SessionStart', 'PreInvocation', 'PostInvocation', 'PreToolUse', 'PostToolUse', 'Stop']
+      .map((event) => ({ agentEvent: event, hookEvent: event, timeout: 5 }))
+  },
+  {
     source: 'copilot',
     label: 'Copilot',
     binaryName: 'copilot',
@@ -324,13 +333,16 @@ export const agentHookCommandFor = (
   hookEvent: string,
   scriptPath: string,
   platform: PlatformRuntime = process.platform,
-  jsRuntimeExecutable = defaultJsRuntimeExecutable()
+  jsRuntimeExecutable = defaultJsRuntimeExecutable(),
+  externalSocketPath = ''
 ) => {
   const script = cleanText(scriptPath)
   if (!script) throw new AgentHookInstallerError('AGENT_HOOK_SCRIPT_MISSING', 'Agent hook helper path is unavailable.')
   const runtime = cleanText(jsRuntimeExecutable)
   if (!runtime) throw new AgentHookInstallerError('AGENT_HOOK_RUNTIME_MISSING', 'aiopsterm JavaScript runtime path is unavailable.')
   const normalizedSource = normalizeSource(source) || source
+  const externalSocket = normalizedSource === 'antigravity' ? cleanText(externalSocketPath) : ''
+  const fallback = normalizedSource === 'antigravity' && ['PreToolUse', 'Stop'].includes(hookEvent) ? '{"decision":"allow"}' : '{}'
   const waitDecision = normalizedSource === 'claude-code' && (hookEvent === 'PermissionRequest' || hookEvent === 'AskUserQuestion')
   if (isWindowsPlatform(platform)) {
     const launcher = windowsPath.join(windowsPath.dirname(script), windowsHookLauncherName)
@@ -340,9 +352,10 @@ export const agentHookCommandFor = (
       `-Script ${powershellSingleQuote(script)}`,
       `-Source ${powershellSingleQuote(normalizedSource)}`,
       `-Event ${powershellSingleQuote(hookEvent)}`,
+      ...(externalSocket ? [`-ExternalSocket ${powershellSingleQuote(externalSocket)}`] : []),
       ...(waitDecision ? ['-WaitDecision'] : [])
     ].join(' ')
-    const encoded = Buffer.from(`try {\n  ${invocation}\n} catch {\n  Write-Output '{}'\n}\nexit 0\n`, 'utf16le').toString('base64')
+    const encoded = Buffer.from(`try {\n  ${invocation}\n} catch {\n  Write-Output '${fallback}'\n}\nexit 0\n`, 'utf16le').toString('base64')
     return `${windowsHookCommandPrefix}${encoded}`
   }
   const dispatch = [
@@ -352,9 +365,10 @@ export const agentHookCommandFor = (
     shellSingleQuote(script),
     `--source ${shellSingleQuote(normalizedSource)}`,
     `--event ${shellSingleQuote(hookEvent)}`,
+    ...(externalSocket ? [`--external-socket ${shellSingleQuote(externalSocket)}`] : []),
     ...(waitDecision ? ['--wait-decision', '--wait-timeout-ms 120000'] : [])
   ].join(' ')
-  return `${dispatch} || echo '{}'`
+  return `${dispatch} || echo '${fallback}'`
 }
 
 export const isPlainObject = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -544,9 +558,41 @@ export const mergeAgentHookJson = (
   scriptPath: string,
   install: boolean,
   platform: PlatformRuntime = process.platform,
-  jsRuntimeExecutable = defaultJsRuntimeExecutable()
+  jsRuntimeExecutable = defaultJsRuntimeExecutable(),
+  externalSocketPath = ''
 ): { config: Record<string, unknown>; removed: number } => {
   const next: Record<string, unknown> = { ...existing }
+  if (definition.source === 'antigravity') {
+    const key = 'aiopsterm-session'
+    const current = next[key]
+    if (current !== undefined && (!isPlainObject(current) || !configHasOwnedHooks({ hooks: current }))) {
+      if (install) throw new AgentHookInstallerError('AGENT_HOOK_CONFIG_CONFLICT', `${key} already belongs to another hook definition.`)
+      return { config: next, removed: 0 }
+    }
+    const block: Record<string, unknown> = { ...(isPlainObject(current) ? current : {}) }
+    let removed = 0
+    for (const event of definition.events) {
+      const result = removeOwnedHooksFromGroups(block[event.agentEvent])
+      removed += result.removed
+      if (result.removed) {
+        if (Array.isArray(result.value) && result.value.length === 0) delete block[event.agentEvent]
+        else block[event.agentEvent] = result.value
+      }
+      if (!install) continue
+      const handler = {
+        type: 'command',
+        command: agentHookCommandFor(definition.source, event.hookEvent, scriptPath, platform, jsRuntimeExecutable, externalSocketPath),
+        timeout: event.timeout
+      }
+      block[event.agentEvent] = [
+        ...(Array.isArray(block[event.agentEvent]) ? block[event.agentEvent] as unknown[] : []),
+        ...(['PreToolUse', 'PostToolUse'].includes(event.agentEvent) ? [{ matcher: '*', hooks: [handler] }] : [handler])
+      ]
+    }
+    if (Object.keys(block).some((name) => name !== 'enabled')) next[key] = block
+    else delete next[key]
+    return { config: next, removed }
+  }
   const rawHooks = isPlainObject(next.hooks) ? next.hooks : {}
   const hooks: Record<string, unknown> = { ...rawHooks }
   let removed = 0
@@ -797,7 +843,12 @@ export const installCodexHookTrust = (content: string, configPath: string, hooks
   return `${stripped}${stripped ? '\n\n' : ''}${codexTrustBegin}\n${entries.join('\n')}\n${codexTrustEnd}\n`
 }
 
-export const configHasOwnedHooks = (config: Record<string, unknown>) => {
+export const configHasOwnedHooks = (config: Record<string, unknown>, definition?: AgentHookDefinition): boolean => {
+  if (definition?.source === 'antigravity') {
+    const block = config['aiopsterm-session']
+    return isPlainObject(block) && block.enabled !== false && definition.events.every((event) =>
+      configHasOwnedHooks({ hooks: { [event.agentEvent]: block[event.agentEvent] } }))
+  }
   const hooks = isPlainObject(config.hooks) ? config.hooks : {}
   return Object.values(hooks).some((value) => {
     if (!Array.isArray(value)) return false

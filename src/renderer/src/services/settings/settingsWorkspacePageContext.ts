@@ -119,6 +119,18 @@ export const createSettingsWorkspacePageContext = (workspace: SettingsWorkspaceS
       warnings: []
     },
     {
+      source: 'antigravity',
+      label: 'Google Antigravity',
+      binaryName: 'agy',
+      launchCommand: 'agy',
+      binaryPath: '',
+      configPath: '~/.gemini/config/hooks.json',
+      configExists: false,
+      installed: false,
+      scriptPath: '',
+      warnings: []
+    },
+    {
       source: 'copilot',
       label: 'Copilot',
       binaryName: 'copilot',

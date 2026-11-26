@@ -363,6 +363,11 @@ const sanitizeLaunchCommand = (value: unknown) => {
 
 export const resumeCommandFor = (source: AiAgentSessionSource, sessionId: string, cwd?: string, provided?: unknown) => {
   const explicit = sanitizeLaunchCommand(provided)
+  if (source === 'antigravity') {
+    if (explicit !== 'agy' && !explicit?.startsWith('agy ')) return undefined
+    const command = `agy --conversation ${shellQuote(sessionId)}`
+    return cwd ? `cd ${shellQuote(cwd)} && ${command}` : command
+  }
   if (explicit && /\b(resume|--resume|-r|--session|--session-id)\b/.test(explicit)) return cwd ? `cd ${shellQuote(cwd)} && ${explicit}` : explicit
   const id = shellQuote(sessionId)
   const command =
@@ -863,7 +868,7 @@ export const normalizeAiAgentSessionEventInput = (input: unknown, now = Date.now
   const launchCommand = sanitizeLaunchCommand(record.launchCommand || record.launch_command)
   const sessionKind = sessionKindForRecord(record)
   const parentSessionId = parentSessionIdForRecord(record)
-  const restorable = restorableForRecord(record, sessionKind)
+  const restorable = restorableForRecord(record, sessionKind) ?? (source === 'antigravity' ? false : undefined)
   const resumeCommand = managedAiSessionAllowsResume({ sessionKind, restorable })
     ? resumeCommandFor(source, sessionId, cwd, record.resumeCommand || record.resume_command || record.launchCommand || record.launch_command)
     : undefined

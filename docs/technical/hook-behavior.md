@@ -56,4 +56,14 @@ Kimi Code uses its native `[[hooks]]` entries in `~/.kimi-code/config.toml`. The
 
 DeepSeek Harness uses the official `@deepseek-ai/dsh-hooks-codex` bridge. The installer adds the dependency to both the `web` and `headless` profiles, stores the Codex-shaped hook configuration in `~/.dsh/aiopsterm/hooks.json`, and inserts a marked block into each profile's `cordis.patch.yml`. The bridge currently exposes session, prompt, tool, and completion events; it does not expose a native approval event, so aiopsterm cannot raise approval notifications for DeepSeek Harness until the upstream bridge provides one.
 
-Antigravity and Hermes Agent are recognized event sources when compatible events are reported. aiopsterm does not yet install their hook files automatically; compatible approval or notification events are still normalized if they reach the managed-agent socket.
+Hermes Agent remains a recognized event source without an automatic hook installer.
+
+## Antigravity
+
+See [Google Antigravity setup and limits](../usage/antigravity.md) for the supported workflow, configuration path, lifecycle semantics, and recovery limitations.
+
+`agentHookConfigRuntime.ts` merges a named top-level definition using direct handler arrays for session/model/stop events and matcher groups for tool events. It preserves foreign definitions, rejects name conflicts, and retains a user-disabled definition. `agentHookInstaller.ts` embeds the running app's local socket path; only the Antigravity helper accepts this explicit external-reporting opt-in. Other agents retain the managed-terminal requirement.
+
+`resources/aiopsterm-agent-hook.js` maps `conversationId`, the first `workspacePaths` entry, `lastUserInput`, `toolCall`, and zero-based `stepIdx`. It removes launcher terminal and process identifiers for desktop and unknown variants. Known CLI transcripts retain managed terminal identity and can generate the documented conversation resume command. Invocation events activate resumed CLI terminal bindings without inventing a new user prompt. The helper returns `decision=allow` for `PreToolUse` and `Stop`, including connection failures; this preserves Antigravity's own permission policy and never requests `auto_approve` or loop continuation.
+
+Regression coverage: `agent-hook-config-runtime.test.ts` checks schema, ownership, repeat installation, conflict handling and command quoting; `agent-hook-installer-backend.test.ts` exercises global installation/removal; `agent-hook-helper.test.ts` runs the real helper against local socket fixtures for App/IDE/CLI identity, lifecycle, failures and permission pass-through; `agent-sessions-backend.test.ts` checks state, terminal rebinding and recovery boundaries. `managed-ai-backend-guards.test.ts` verifies the installer source contract, and the targeted `app-shell.test.ts` cases check installation from Settings even without the optional CLI. Fixtures follow the documented Hook contract; they do not substitute for testing an installed Antigravity release.

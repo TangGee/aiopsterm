@@ -67,6 +67,7 @@ type AgentHookInstallerRuntimeConfig = {
   getPlatform?: () => PlatformRuntime
   getAgentHookScriptPath?: () => string
   getJsRuntimeExecutable?: () => string
+  getAgentSocketPath?: () => string
   readFile?: typeof readFile
   writeFile?: typeof writeFile
   rm?: typeof rm
@@ -84,6 +85,7 @@ export const configureAgentHookInstallerRuntime = (config: AgentHookInstallerRun
   runtimeConfig.getPlatform = config.getPlatform
   runtimeConfig.getAgentHookScriptPath = config.getAgentHookScriptPath
   runtimeConfig.getJsRuntimeExecutable = config.getJsRuntimeExecutable
+  runtimeConfig.getAgentSocketPath = config.getAgentSocketPath
   runtimeConfig.readFile = config.readFile
   runtimeConfig.writeFile = config.writeFile
   runtimeConfig.rm = config.rm
@@ -110,6 +112,7 @@ const runCommand = (command: string, args: string[], env: NodeJS.ProcessEnv) => 
   }).then(() => undefined)
 }
 const getJsRuntimeExecutable = () => cleanText(runtimeConfig.getJsRuntimeExecutable?.()) || cleanText(getEnv().APPIMAGE) || process.execPath
+const getAgentSocketPath = () => cleanText(runtimeConfig.getAgentSocketPath?.())
 
 const definitionFor = (source: AgentHookInstallerSource) => hookDefinitions.find((definition) => definition.source === source)
 
@@ -167,7 +170,7 @@ const findBinary = async (binaryName: string, env: NodeJS.ProcessEnv = getEnv())
 const hookScriptPath = () => cleanText(runtimeConfig.getAgentHookScriptPath?.())
 
 export const agentHookCommandFor = (source: AgentHookInstallerSource, hookEvent: string, scriptPath = hookScriptPath()) =>
-  renderAgentHookCommandFor(source, hookEvent, scriptPath, getPlatform(), getJsRuntimeExecutable())
+  renderAgentHookCommandFor(source, hookEvent, scriptPath, getPlatform(), getJsRuntimeExecutable(), getAgentSocketPath())
 
 const openCodeConfigPathFor = (definition: AgentHookDefinition, env: NodeJS.ProcessEnv = getEnv()) => join(configDirFor(definition, env), 'opencode.json')
 
@@ -222,7 +225,9 @@ const statusForDefinition = async (definition: AgentHookDefinition): Promise<Age
     warnings: []
   }
 
-  if (!binaryPath) status.warnings.push(`${definition.binaryName} not found on PATH`)
+  if (!binaryPath) status.warnings.push(definition.source === 'antigravity'
+    ? 'agy not found on PATH; CLI restore is unavailable, but desktop Antigravity hooks can still be installed'
+    : `${definition.binaryName} not found on PATH`)
   if (!status.scriptPath) status.warnings.push('aiopsterm agent hook helper path is unavailable')
 
   try {
@@ -234,7 +239,7 @@ const statusForDefinition = async (definition: AgentHookDefinition): Promise<Age
       const patchPaths = deepseekProfilePatchPaths(env)
       status.extraConfigPath = patchPaths[0]
       const patches = await Promise.all(patchPaths.map(async (path) => (await pathExists(path)) ? String(await getReadFile()(path, 'utf-8')) : ''))
-      status.installed = configHasOwnedHooks(config) && patches.every((raw) => raw.includes(deepseekPatchBegin) && raw.includes(deepseekPatchEnd))
+      status.installed = configHasOwnedHooks(config, definition) && patches.every((raw) => raw.includes(deepseekPatchBegin) && raw.includes(deepseekPatchEnd))
       if (!await findBinary('pnpm', env)) status.warnings.push('pnpm not found on PATH; DeepSeek Harness plugin installation requires pnpm')
     } else if (definition.fileTemplate) {
       status.installed = isOwnedFileHook(configRaw)
@@ -252,7 +257,10 @@ const statusForDefinition = async (definition: AgentHookDefinition): Promise<Age
       status.installed = configRaw.includes(rovoYamlBegin) && configRaw.includes(rovoYamlEnd)
     } else {
       const config = parseConfigJson(configRaw, configPath)
-      status.installed = configHasOwnedHooks(config)
+      status.installed = configHasOwnedHooks(config, definition)
+      if (definition.source === 'antigravity' && isPlainObject(config['aiopsterm-session']) && config['aiopsterm-session'].enabled === false) {
+        status.warnings.push('The aiopsterm-session hook definition is disabled in Antigravity; enable it to receive events')
+      }
     }
     if (status.installed && !configRaw.includes('ELECTRON_RUN_AS_NODE') && !configRaw.includes(windowsHookCommandPrefix)) {
       status.warnings.push('aiopsterm hook is installed with a legacy JavaScript runtime command; reinstall this hook to use the packaged aiopsterm runtime')
@@ -292,6 +300,9 @@ export const listAgentHookInstallers = async (): Promise<AgentHookInstallerSnaps
 const installDefinition = async (definition: AgentHookDefinition): Promise<AgentHookInstallerOperationResult> => {
   const scriptPath = hookScriptPath()
   if (!scriptPath) throw new AgentHookInstallerError('AGENT_HOOK_SCRIPT_MISSING', 'Agent hook helper path is unavailable.')
+  if (definition.source === 'antigravity' && !getAgentSocketPath()) {
+    throw new AgentHookInstallerError('AGENT_HOOK_SOCKET_MISSING', 'The aiopsterm agent socket is not ready; retry after startup completes.')
+  }
   const configPath = configPathFor(definition)
   await getMkdir()(dirname(configPath), { recursive: true })
   if (definition.kimiToml) {
@@ -303,7 +314,7 @@ const installDefinition = async (definition: AgentHookDefinition): Promise<Agent
   if (definition.deepseekHarness) {
     const existingRaw = (await pathExists(configPath)) ? String(await getReadFile()(configPath, 'utf-8')) : ''
     const existing = parseConfigJson(existingRaw, configPath)
-    const merged = mergeAgentHookJson(existing, definition, scriptPath, true, getPlatform(), getJsRuntimeExecutable())
+    const merged = mergeAgentHookJson(existing, definition, scriptPath, true, getPlatform(), getJsRuntimeExecutable(), getAgentSocketPath())
     await getWriteFile()(configPath, prettyJson(merged.config), 'utf-8')
     const env = { ...getEnv(), npm_config_registry: getEnv().npm_config_registry || 'https://registry.npmmirror.com/' }
     const dshBinary = await findBinary(definition.binaryName, env)
@@ -332,7 +343,7 @@ const installDefinition = async (definition: AgentHookDefinition): Promise<Agent
   }
   const existingRaw = (await pathExists(configPath)) ? String(await getReadFile()(configPath, 'utf-8')) : ''
   const existing = parseConfigJson(existingRaw, configPath)
-  const merged = mergeAgentHookJson(existing, definition, scriptPath, true, getPlatform(), getJsRuntimeExecutable())
+  const merged = mergeAgentHookJson(existing, definition, scriptPath, true, getPlatform(), getJsRuntimeExecutable(), getAgentSocketPath())
   await getWriteFile()(configPath, prettyJson(merged.config), 'utf-8')
 
   if (definition.configToml) {
@@ -359,7 +370,7 @@ const uninstallDefinition = async (definition: AgentHookDefinition): Promise<Age
   if (definition.deepseekHarness) {
     if (await pathExists(configPath)) {
       const existing = parseConfigJson(String(await getReadFile()(configPath, 'utf-8')), configPath)
-      const merged = mergeAgentHookJson(existing, definition, hookScriptPath() || 'aiopsterm-agent-hook', false, getPlatform(), getJsRuntimeExecutable())
+      const merged = mergeAgentHookJson(existing, definition, hookScriptPath() || 'aiopsterm-agent-hook', false, getPlatform(), getJsRuntimeExecutable(), getAgentSocketPath())
       await getWriteFile()(configPath, prettyJson(merged.config), 'utf-8')
     }
     for (const patchPath of deepseekProfilePatchPaths()) {
@@ -386,7 +397,7 @@ const uninstallDefinition = async (definition: AgentHookDefinition): Promise<Age
   if (await pathExists(configPath)) {
     const existingRaw = String(await getReadFile()(configPath, 'utf-8'))
     const existing = parseConfigJson(existingRaw, configPath)
-    const merged = mergeAgentHookJson(existing, definition, hookScriptPath() || 'aiopsterm-agent-hook', false, getPlatform(), getJsRuntimeExecutable())
+    const merged = mergeAgentHookJson(existing, definition, hookScriptPath() || 'aiopsterm-agent-hook', false, getPlatform(), getJsRuntimeExecutable(), getAgentSocketPath())
     await getWriteFile()(configPath, prettyJson(merged.config), 'utf-8')
   }
 

@@ -9,7 +9,7 @@ Click **AI Sessions** on the module rail. Install the matching Agent Hook before
 1. Open **Settings -> AI Notifications** and find the Agent card you actually use.
 2. Confirm its CLI is detected and click **Install Hook**. The installer adds only aiopsterm-marked entries and preserves other Hooks.
 3. Codex also requires Hooks enabled and the installed configuration in `trusted` state. The installer writes the current trust hash; reinstall after Codex/plugin changes if status is no longer installed/trusted.
-4. Launch the Agent from an aiopsterm-created local terminal. Live events report only from the managed terminal environment; ordinary system terminals are not taken over.
+4. Launch the Agent from an aiopsterm-created local terminal. Most integrations report live events only from the managed terminal environment. Google Antigravity can also report desktop activity; see [Antigravity setup and limits](../../antigravity.md).
 5. Run a short turn and verify it appears under **Running**, then becomes attention-worthy and notifies when the turn stops.
 
 > Local history import and live Hooks are separate. History may appear in the Library without a Hook, but live running, approval, question, completion, and reliable recent-file events require the Hook.

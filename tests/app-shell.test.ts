@@ -18358,14 +18358,14 @@ describe('AppShell', () => {
     expect(window.aiops.listAgentHookInstallers).toHaveBeenCalled()
     expect(workspace.find('.agent-hook-installer-card').exists()).toBe(true)
     expect(workspace.text()).toContain('Agent Hook 安装器')
-    expect(workspace.text()).toContain('Codex / Claude Code 会话管理 Hook')
+    expect(workspace.text()).toContain('AI 会话管理 Hook')
     expect(workspace.text()).toContain('/home/test/.codex/hooks.json')
     expect(workspace.text()).toContain('/home/test/.claude/settings.json')
     expect(workspace.text()).toContain('OpenCode')
     expect(workspace.text()).toContain('Amp')
     expect(workspace.text()).toContain('Rovo Dev')
     expect(workspace.findAll('.agent-hook-installer-row').length).toBeGreaterThanOrEqual(15)
-    expect(workspace.text()).toContain('只会捕获通过 aiopsterm 本地连接终端启动的会话')
+    expect(workspace.text()).toContain('Antigravity 也支持本机桌面版和外部 CLI')
 
     const codexRow = workspace.findAll('.agent-hook-installer-row').find((row) => row.text().includes('Codex'))!
     expect(codexRow.text()).toContain('可安装')
@@ -18381,6 +18381,40 @@ describe('AppShell', () => {
     await parserHelpButton.trigger('click')
     await flushPromises()
     expect(window.aiops.openSettingsDocumentation).toHaveBeenCalledWith({ page: 'agentSessionParsers', locale: 'zh-CN' })
+  })
+
+  it('shows and installs Antigravity hooks even when the optional CLI is absent', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const status = {
+      source: 'antigravity' as const, label: 'Google Antigravity', binaryName: 'agy', launchCommand: 'agy', binaryPath: '',
+      configPath: '/home/test/.gemini/config/hooks.json', configExists: false, installed: false,
+      scriptPath: '/opt/aiopsterm-agent-hook.js', warnings: ['agy not found on PATH; desktop hooks can still be installed']
+    }
+    const installed = { ...status, configExists: true, installed: true }
+    const listMock = vi.mocked(window.aiops.listAgentHookInstallers)
+    const previousList = listMock.getMockImplementation()!
+    try {
+      vi.mocked(window.aiops.listAgentHookInstallers).mockResolvedValue({ ok: true, data: { installers: [status] } })
+      vi.mocked(window.aiops.installAgentHook).mockResolvedValueOnce({ ok: true, data: {
+        operation: 'install', source: 'antigravity', status: installed, snapshot: { installers: [installed] }
+      } })
+      const workspace = mount(SettingsWorkspace, { global: { plugins: [pinia] } })
+      const store = useWorkspaceStore()
+      store.setActiveSettingsSection('aiNotifications')
+      await store.refreshAgentHookInstallers()
+      await flushPromises()
+      const row = workspace.findAll('.agent-hook-installer-row').find((item) => item.text().includes('Google Antigravity'))!
+      expect(row).toBeDefined()
+      expect(row.text()).toContain('/home/test/.gemini/config/hooks.json')
+      const install = row.findAll('button').find((button) => button.text() === '安装')!
+      expect(install.attributes('disabled')).toBeUndefined()
+      await install.trigger('click')
+      await flushPromises()
+      expect(window.aiops.installAgentHook).toHaveBeenCalledWith({ source: 'antigravity' })
+      expect(store.agentHookInstallers.find((item) => item.source === 'antigravity')?.installed).toBe(true)
+      expect(row.text()).toContain('已安装')
+    } finally { listMock.mockImplementation(previousList) }
   })
 
   it('persists AI hibernation and notification settings from the AI notifications page', async () => {

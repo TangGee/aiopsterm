@@ -23,6 +23,7 @@ Detailed reference:
 - [Telegram 与百度如流配置](im-platforms.md)
 - [Assets And Workspace Resources](assets-workspace.md)
 - [AI Sessions](ai-sessions.md)
+- [Google Antigravity 会话接入](antigravity.md)
 - [AI Command Tools](ai-command-tools.md)
 - [Control CLI Tutorial](control-cli-tutorial.md)
 - [Database Workspace](database.md)

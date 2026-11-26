@@ -137,6 +137,38 @@ const streamSocket = (socketPath: string, request: Record<string, unknown>) => {
 }
 
 describe('agent session backend', () => {
+  it('tracks Antigravity desktop activity without inventing a CLI resume target', async () => {
+    const backend = await loadBackend()
+    await backend.configureAiAgentSessionStore(await mkdtemp(join(tmpdir(), 'aiopsterm-antigravity-desktop-')))
+    for (const [index, lifecycle] of ['running', 'needsInput', 'running'].entries()) {
+      expect(backend.publishAiAgentSessionEvent({ source: 'antigravity', event: 'lifecycle', sessionId: 'desktop-a',
+        agentLifecycle: lifecycle, summary: 'Desktop activity', receivedAt: 100 + index }, null)).toMatchObject({ ok: true })
+      expect(await backend.findManagedAiSessionRecord('antigravity', 'desktop-a')).toMatchObject({
+        state: lifecycle === 'running' ? 'working' : 'needsInput', restorable: false
+      })
+    }
+    const record = await backend.findManagedAiSessionRecord('antigravity', 'desktop-a')
+    expect(record.resumeCommand).toBeUndefined()
+    expect(record.terminalSessionId).toBeUndefined()
+    backend.publishAiAgentSessionEvent({ source: 'antigravity', event: 'stop', sessionId: 'desktop-a',
+      agentLifecycle: 'idle', summary: 'model_stop', receivedAt: 104 }, null)
+    expect(await backend.findManagedAiSessionRecord('antigravity', 'desktop-a')).toMatchObject({ state: 'needsInput', agentLifecycle: 'idle' })
+  })
+
+  it('activates a resumed Antigravity CLI terminal from invocation lifecycle events', async () => {
+    const backend = await loadBackend()
+    await backend.configureAiAgentSessionStore(await mkdtemp(join(tmpdir(), 'aiopsterm-antigravity-cli-')))
+    backend.configureManagedAiSessionTerminalLiveness(() => true)
+    try {
+      for (const [index, id] of ['cli-a', 'cli-b'].entries()) {
+        backend.publishAiAgentSessionEvent({ source: 'antigravity', event: 'lifecycle', sessionId: id, agentLifecycle: 'running',
+          restorable: true, launchCommand: 'agy', terminalSessionId: 'agy-terminal', panelId: 'agy-panel', receivedAt: 100 + index }, null)
+      }
+      expect(await backend.findManagedAiSessionRecord('antigravity', 'cli-b')).toMatchObject({ state: 'working',
+        terminalSessionId: 'agy-terminal', panelId: 'agy-panel', resumeCommand: "agy --conversation 'cli-b'" })
+      expect((await backend.findManagedAiSessionRecord('antigravity', 'cli-a')).terminalSessionId).toBeUndefined()
+    } finally { backend.configureManagedAiSessionTerminalLiveness() }
+  })
   it('stages the agent hook helper under userData for stable installed hook paths', async () => {
     const { agentHookScriptPathFor } = await loadBackend()
     const root = await mkdtemp(join(tmpdir(), 'aiopsterm-agent-hook-path-'))

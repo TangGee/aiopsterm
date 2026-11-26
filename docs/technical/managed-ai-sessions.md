@@ -2,7 +2,7 @@
 
 aiopsterm tracks coding-agent sessions from two sources: live hook events from aiopsterm-created local shell terminals, and a local history import from supported agent state stores.
 
-This is separate from the embedded right-side Codex panel. Live event tracking covers visible local shell terminals opened through aiopsterm's workspace/assets flows; external OS terminals and SSH remote shells are not tracked live yet. Imported history can still appear for local agents that keep durable local state.
+This is separate from the embedded right-side Codex panel. Live event tracking covers visible local shell terminals opened through aiopsterm's workspace/assets flows; external OS terminals and SSH remote shells are generally not tracked live. The explicit [Antigravity hook installation](hook-behavior.md#antigravity) also accepts same-user desktop and external CLI events through the local socket, without fabricating terminal ownership. Imported history can still appear for local agents that keep durable local state.
 
 ## Managed Terminal Context
 
@@ -26,7 +26,7 @@ Example hook command shape:
 ELECTRON_RUN_AS_NODE=1 "$AIOPSTERM_JS_RUNTIME" "$AIOPSTERM_AGENT_HOOK_PATH" --source codex --event PermissionRequest
 ```
 
-The helper reads hook JSON from stdin, adds the managed terminal identifiers, posts the event to `AIOPSTERM_AGENT_SOCKET_PATH`, prints `{}`, and exits zero when it is not running inside an aiopsterm-managed terminal. In installed fail-open mode it still waits for aiopsterm to acknowledge the socket event before returning, so the agent keeps running while the notification is not lost. This keeps agent CLI execution from blocking or failing when aiopsterm is not present.
+The helper reads hook JSON from stdin, adds the managed terminal identifiers, posts the event to `AIOPSTERM_AGENT_SOCKET_PATH`, prints the agent response, and normally exits zero without reporting when it is not running inside an aiopsterm-managed terminal. Antigravity has an explicitly configured external-socket exception described in [Hook behavior](hook-behavior.md#antigravity). In installed fail-open mode it still waits for aiopsterm to acknowledge the socket event before returning, so the agent keeps running while the notification is not lost. This keeps agent CLI execution from blocking or failing when aiopsterm is not present.
 
 Claude Code `PermissionRequest` and `AskUserQuestion` hooks are actionable. The installed command passes `--wait-decision`, so the helper can wait up to roughly two minutes for aiopsterm's managed-session decision path to reply, then prints Claude's native `hookSpecificOutput` JSON. Timeout or missing aiopsterm still falls back to `{}` so Claude's own terminal prompt remains usable. Stock Codex performs approval and prompt handling inside the Codex TUI instead of accepting an aiopsterm hook response, but aiopsterm still treats Codex `PermissionRequest`, `AskUserQuestion`, `ExitPlanMode`, and transcript-derived `request_user_input` events as local pending notifications. They enter `待处理`, increment the top-bar bell, and focus the owning terminal; the user completes the actual approval or answer in Codex, then aiopsterm can mark the local pending item handled.
 
@@ -109,8 +109,8 @@ The renderer reaches `listAgentHookInstallers`, `installAgentHook`, and `uninsta
 - Rovo Dev installation writes an aiopsterm-marked block into `~/.rovodev/config.yml`; uninstall removes only that marked block.
 - Install/reinstall first removes only commands containing the aiopsterm marker, then appends the current helper command.
 - Uninstall removes only aiopsterm-owned hook commands and preserves user hooks in the same event group.
-- Hook commands print `{}` and exit zero outside an aiopsterm-managed local terminal, so external terminals keep their native Codex/Claude behavior.
-- Antigravity and Hermes Agent remain recognized event sources when they report compatible events, but aiopsterm does not yet install their custom hook files automatically.
+- Except for explicitly installed Antigravity external reporting, Hook commands print `{}` and exit zero outside an aiopsterm-managed local terminal, so external terminals keep their native Codex/Claude behavior.
+- Google Antigravity has a named-definition installer for its shared App/IDE/CLI Hook configuration. See [Hook behavior](hook-behavior.md#antigravity). Hermes Agent remains a recognized event source without an automatic installer.
 
 To verify against real local agent binaries, run:
 

@@ -145,7 +145,8 @@ describe('managedAiBackendGuards', () => {
 
   it('validates Agent Hook installer snapshots and operation data', () => {
     expect(isAgentHookInstallerSnapshot(hookSnapshot)).toBe(true)
-    expect(isAgentHookInstallerSnapshot({ installers: [{ ...hookSnapshot.installers[0], source: 'antigravity' }] })).toBe(false)
+    expect(isAgentHookInstallerSnapshot({ installers: [{ ...hookSnapshot.installers[0], source: 'antigravity' }] })).toBe(true)
+    expect(isAgentHookInstallerSnapshot({ installers: [{ ...hookSnapshot.installers[0], source: 'unknown-agent' }] })).toBe(false)
     expect(isAgentHookInstallOperationData({ operation: 'install', source: 'codex', status: hookSnapshot.installers[0], snapshot: hookSnapshot })).toBe(true)
     expect(isAgentHookInstallOperationData({ operation: 'refresh', source: 'codex', status: hookSnapshot.installers[0], snapshot: hookSnapshot })).toBe(false)
   })

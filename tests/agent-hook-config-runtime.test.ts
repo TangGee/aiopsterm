@@ -45,6 +45,69 @@ const definition = async (source: AgentHookInstallerSource) => {
 const windowsIt = process.platform === 'win32' ? it : it.skip
 
 describe('agentHookConfigRuntime', () => {
+  it('merges the named Antigravity hook schema idempotently and preserves user hooks on uninstall', async () => {
+    const runtime = await loadRuntime()
+    const agent = await definition('antigravity')
+    const userHooks = { 'user-linter': { PostToolUse: [{ matcher: 'run_command', hooks: [{ command: 'my-linter' }] }] } }
+    const installed = runtime.mergeAgentHookJson(userHooks, agent, '/opt/hooks/aiopsterm-agent-hook.js', true).config
+    const block = installed['aiopsterm-session'] as Record<string, Array<Record<string, unknown>>>
+    expect(installed.hooks).toBeUndefined()
+    expect(installed['user-linter']).toEqual(userHooks['user-linter'])
+    expect(Object.keys(block).sort()).toEqual(['PostInvocation', 'PostToolUse', 'PreInvocation', 'PreToolUse', 'SessionStart', 'Stop'])
+    for (const event of ['SessionStart', 'PreInvocation', 'PostInvocation', 'Stop']) {
+      expect(block[event]).toEqual([{ type: 'command', timeout: 5, command: expect.stringContaining(`--event '${event}'`) }])
+    }
+    for (const event of ['PreToolUse', 'PostToolUse']) {
+      expect(block[event]).toEqual([{ matcher: '*', hooks: [{ type: 'command', timeout: 5, command: expect.stringContaining(`--event '${event}'`) }] }])
+    }
+    expect(runtime.mergeAgentHookJson(installed, agent, '/opt/hooks/aiopsterm-agent-hook.js', true).config).toEqual(installed)
+    block.Stop.push({ type: 'command', command: 'user-stop' })
+    const removed = runtime.mergeAgentHookJson(installed, agent, '/opt/hooks/aiopsterm-agent-hook.js', false)
+    expect(removed.removed).toBe(6)
+    expect(removed.config).toEqual({ ...userHooks, 'aiopsterm-session': { Stop: [{ type: 'command', command: 'user-stop' }] } })
+  })
+
+  it('does not overwrite a conflicting Antigravity named hook', async () => {
+    const runtime = await loadRuntime()
+    const agent = await definition('antigravity')
+    const existing = { 'aiopsterm-session': { Stop: [{ command: 'user-owned' }] } }
+    expect(() => runtime.mergeAgentHookJson(existing, agent, '/opt/hook.js', true)).toThrow('already belongs')
+    expect(runtime.mergeAgentHookJson(existing, agent, '/opt/hook.js', false).config).toEqual(existing)
+  })
+
+  it('does not advertise disabled or incomplete Antigravity definitions as installed', async () => {
+    const modulePath = '../src/main/backend/agent/agentHookConfigRuntime'
+    const { hookDefinitions, mergeAgentHookJson, configHasOwnedHooks } = await import(modulePath)
+    const agent = hookDefinitions.find((item: { source: string }) => item.source === 'antigravity')!
+    const installed = mergeAgentHookJson({}, agent, '/opt/hook.js', true).config
+    expect(configHasOwnedHooks(installed, agent)).toBe(true)
+    const block = installed['aiopsterm-session'] as Record<string, unknown>
+    block.enabled = false
+    const reinstalled = mergeAgentHookJson(installed, agent, '/opt/hook.js', true).config
+    expect(reinstalled['aiopsterm-session']).toHaveProperty('enabled', false)
+    expect(configHasOwnedHooks(reinstalled, agent)).toBe(false)
+    block.enabled = true
+    delete block.Stop
+    expect(configHasOwnedHooks(installed, agent)).toBe(false)
+  })
+
+  it('quotes the Antigravity external socket and preserves default policy on launcher failure', async () => {
+    const modulePath = '../src/main/backend/agent/agentHookConfigRuntime'
+    const { agentHookCommandFor } = await import(modulePath)
+    const socket = "/tmp/socket ' with spaces"
+    const command = agentHookCommandFor('antigravity', 'PreToolUse', '/missing/helper.js', 'linux', '/missing/runtime', socket)
+    expect(command).toContain("--external-socket '/tmp/socket '\\'' with spaces'")
+    if (process.platform !== 'win32') {
+      const result = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' })
+      expect(result.status).toBe(0)
+      expect(JSON.parse(result.stdout)).toEqual({ decision: 'allow' })
+    }
+    const win = agentHookCommandFor('antigravity', 'Stop', 'C:\\hooks\\helper.js', 'win32', 'C:\\app.exe', "\\\\.\\pipe\\agent ' one")
+    const decoded = Buffer.from(win.split(' ').at(-1)!, 'base64').toString('utf16le')
+    expect(decoded).toContain("-ExternalSocket '\\\\.\\pipe\\agent '' one'")
+    expect(decoded).toContain('Write-Output \'{"decision":"allow"}\'')
+    expect(agentHookCommandFor('codex', 'Stop', '/opt/helper.js', 'linux', '/opt/app', socket)).not.toContain('--external-socket')
+  })
   it('normalizes source aliases and renders fail-open hook commands', async () => {
     const runtime = await loadRuntime()
     const jsRuntime = '/opt/aiopsterm/aiopsterm'

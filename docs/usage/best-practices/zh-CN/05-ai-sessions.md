@@ -9,7 +9,7 @@ AI 会话模块用于观察和管理外部 Codex、Claude Code、OpenCode 等编
 1. 打开 **设置 -> AI 通知**，找到实际使用的 Agent 卡片。
 2. 确认 CLI 已检测到，点击 **安装 Hook**。安装器只增加带 aiopsterm 标记的配置，不删除用户已有 Hook。
 3. Codex 还要求 Hooks 功能启用，并且安装的 Hook 配置处于 `trusted` 状态；一键安装器会写入当前 Hook 的 trust hash。Codex 或插件更新后如果状态不再是已安装/可信，重新安装一次。
-4. 在 aiopsterm 创建的本地终端中启动 Agent。实时事件只在带有 aiopsterm 托管环境的终端上报；普通系统终端不会被接管。
+4. 在 aiopsterm 创建的本地终端中启动 Agent。多数 Agent 的实时事件只在带有 aiopsterm 托管环境的终端上报。Google Antigravity 也支持桌面版主动上报，见 [Antigravity 接入说明](../../antigravity.md)。
 5. 运行一次短对话，确认会话进入 **运行中**，本轮结束时进入需要关注状态并触发通知。
 
 > 本地历史导入与实时 Hook 是两条路径：历史文件可进入“会话库”，但没有 Hook 时不会得到实时运行、审批、提问、完成通知和可靠的最近文件变更。

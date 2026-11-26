@@ -611,7 +611,8 @@ const terminalBindingChangeForEvent = (event: AiAgentSessionEvent) => {
   if (event.sessionKind === 'subagent' || event.sessionKind === 'internal') return null
   const terminalSessionId = cleanOptionalText(event.terminalSessionId)
   if (!terminalSessionId) return null
-  if (event.event === 'session_start' || event.event === 'prompt_submit') {
+  if (event.event === 'session_start' || event.event === 'prompt_submit' ||
+    (event.source === 'antigravity' && event.event === 'lifecycle' && event.agentLifecycle === 'running')) {
     if (isManagedAiTerminalSessionLive && !isManagedAiTerminalSessionLive(terminalSessionId)) return null
     return agentTerminalBindingRuntime.apply({
       kind: 'activate',

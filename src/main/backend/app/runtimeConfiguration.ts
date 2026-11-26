@@ -207,6 +207,7 @@ export const configureMainBackendRuntimes = (input: ConfigureMainRuntimeInput) =
     getHomeDir: shellHomePath,
     getEnv: () => process.env,
     getAgentHookScriptPath: agentHookScriptPath,
+    getAgentSocketPath: getAiAgentSessionSocketPath,
     getJsRuntimeExecutable: jsRuntimeExecutablePath
   })
   configureExportMcpInstallerRuntime({

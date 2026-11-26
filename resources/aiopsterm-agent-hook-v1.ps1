@@ -4,11 +4,16 @@ param(
   [Parameter(Mandatory = $true)][string]$Script,
   [Parameter(Mandatory = $true)][string]$Source,
   [Parameter(Mandatory = $true)][string]$Event,
+  [string]$ExternalSocket,
   [switch]$WaitDecision
 )
 
 $env:ELECTRON_RUN_AS_NODE = '1'
 $env:AIOPSTERM_AGENT_HOOK_MARKER = 'aiopsterm-agent-hook-v1'
+$fallback = '{}'
+if ($Source -eq 'antigravity' -and ($Event -eq 'PreToolUse' -or $Event -eq 'Stop')) {
+  $fallback = '{"decision":"allow"}'
+}
 
 try {
   # Windows PowerShell 5.1 defaults native stdin/stdout conversion to the
@@ -26,6 +31,9 @@ try {
   ([Console]::OpenStandardInput()).CopyTo($stdinBytes)
   $payload = $utf8NoBom.GetString($stdinBytes.ToArray())
   $hookArgs = @($Script, '--source', $Source, '--event', $Event)
+  if ($Source -eq 'antigravity' -and $ExternalSocket) {
+    $hookArgs += @('--external-socket', $ExternalSocket)
+  }
   if ($WaitDecision) {
     $hookArgs += @('--wait-decision', '--wait-timeout-ms', '120000')
   }
@@ -40,13 +48,13 @@ try {
     $output | Write-Output
   }
   if ($hookExitCode -ne 0) {
-    Write-Output '{}'
+    Write-Output $fallback
   }
 } catch {
   if ($env:AIOPSTERM_AGENT_HOOK_DEBUG -eq '1') {
     [Console]::Error.WriteLine($_.Exception.ToString())
   }
-  Write-Output '{}'
+  Write-Output $fallback
 }
 
 exit 0

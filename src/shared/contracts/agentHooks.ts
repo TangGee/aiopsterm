@@ -5,6 +5,7 @@ export type AgentHookInstallerSource =
   | 'claude-code'
   | 'cursor'
   | 'gemini'
+  | 'antigravity'
   | 'copilot'
   | 'grok'
   | 'opencode'

@@ -180,6 +180,7 @@ const sourceLabel = (source) => {
   if (source === 'copilot') return 'Copilot'
   if (source === 'cursor') return 'Cursor'
   if (source === 'gemini') return 'Gemini'
+  if (source === 'antigravity' || source === 'agy') return 'Google Antigravity'
   if (source === 'grok') return 'Grok'
   if (source === 'opencode') return 'OpenCode'
   if (source === 'hermes-agent' || source === 'hermes') return 'Hermes Agent'
@@ -273,6 +274,48 @@ const createEvent = (payload) => {
   }
 }
 
+const antigravityEvent = (payload, event) => {
+  const hookEvent = cleanText(options.event)
+  const transcript = cleanText(payload.transcriptPath).replace(/\\/g, '/')
+  const conversationId = cleanText(payload.conversationId)
+  const cliTranscript = /(?:^|\/)\.gemini\/antigravity-cli\/brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/.exec(transcript)
+  const cli = Boolean(cliTranscript && cliTranscript[1] === conversationId)
+  const managedCli = cli && process.env.AIOPSTERM_MANAGED_TERMINAL === '1'
+  const workspacePaths = Array.isArray(payload.workspacePaths) ? payload.workspacePaths : []
+  const cwd = workspacePaths.map(cleanText).find(Boolean)
+  const toolCall = nestedRecord(payload, 'toolCall')
+  const toolArgs = nestedRecord(toolCall, 'args')
+  const waiting = hookEvent === 'PreToolUse' && ['ask_question', 'ask_permission'].includes(toolCall.name)
+  const idle = hookEvent === 'Stop' && payload.fullyIdle === true
+  const toolSummary = cleanText(toolCall.name) ? buildSummary({ toolCall }) : undefined
+  const toolDetail = firstText(toolArgs, ['CommandLine', 'TargetFile', 'AbsolutePath', 'Description'])
+  return {
+    ...event,
+    source: 'antigravity',
+    sessionId: conversationId,
+    event: hookEvent === 'SessionStart' ? 'session_start' : idle ? 'stop' : 'lifecycle',
+    agentLifecycle: waiting ? 'needsInput' : idle ? 'idle' : 'running',
+    summary: cleanText(payload.error) || (toolDetail && toolCall.name ? `${toolCall.name}: ${toolDetail}` : toolSummary) ||
+      (hookEvent === 'Stop' ? cleanText(payload.terminationReason) : cleanText(payload.lastUserInput)) || undefined,
+    cwd,
+    title: buildTitle('antigravity', cwd, {}),
+    transcriptPath: cleanText(payload.transcriptPath) || undefined,
+    requestId: Number.isInteger(payload.stepIdx) && payload.stepIdx >= 0 ? `${conversationId}:step:${payload.stepIdx}` : undefined,
+    panelId: managedCli ? event.panelId : undefined,
+    terminalSessionId: managedCli ? event.terminalSessionId : undefined,
+    workspaceId: managedCli ? event.workspaceId : undefined,
+    processId: managedCli ? event.processId : undefined,
+    parentProcessId: managedCli ? event.parentProcessId : undefined,
+    processGroupId: managedCli ? event.processGroupId : undefined,
+    launchCommand: cli ? 'agy' : undefined,
+    resumeCommand: undefined,
+    restorable: cli,
+    actionable: false,
+    waitForDecision: false,
+    waitTimeoutMs: undefined
+  }
+}
+
 const removeEmpty = (record) => {
   const out = {}
   for (const [key, value] of Object.entries(record)) {
@@ -283,7 +326,10 @@ const removeEmpty = (record) => {
 
 const finish = (code, output) => {
   const agentOutput = output && output.agentOutput && typeof output.agentOutput === 'object' ? output.agentOutput : undefined
-  if (agentOutput) {
+  if (['antigravity', 'agy'].includes(options.source) && !printResponse) {
+    const result = ['PreToolUse', 'Stop'].includes(options.event) ? { decision: 'allow' } : {}
+    process.stdout.write(`${JSON.stringify(result)}\n`)
+  } else if (agentOutput) {
     process.stdout.write(`${JSON.stringify(agentOutput)}\n`)
   } else if (printResponse && output) {
     const visible = { ...output }
@@ -332,10 +378,14 @@ const publishEvent = (socketPath, event) =>
 
 const main = async () => {
   if (process.env.AIOPSTERM_AGENT_HOOK_DISABLED === '1') finish(0)
-  const socketPath = cleanText(options.socket || process.env.AIOPSTERM_AGENT_SOCKET_PATH)
-  if (!socketPath || process.env.AIOPSTERM_MANAGED_TERMINAL !== '1') finish(strict ? 1 : 0, { ok: false, error: 'missing managed aiopsterm terminal socket' })
+  const antigravity = ['antigravity', 'agy'].includes(options.source)
+  const externalSocket = antigravity ? cleanText(options['external-socket']) : ''
+  const managed = process.env.AIOPSTERM_MANAGED_TERMINAL === '1'
+  const socketPath = cleanText(managed ? options.socket || process.env.AIOPSTERM_AGENT_SOCKET_PATH || externalSocket : externalSocket)
+  if (!socketPath || (!managed && !externalSocket)) finish(strict ? 1 : 0, { ok: false, error: 'missing managed aiopsterm terminal socket' })
   const payload = parsePayload(await readStdin())
-  const event = removeEmpty(createEvent(payload))
+  const created = createEvent(payload)
+  const event = removeEmpty(antigravity ? antigravityEvent(payload, created) : created)
   if (!event.source || !event.event || !event.sessionId) {
     finish(strict ? 1 : 0, { ok: false, error: 'source, event, and sessionId are required' })
   }

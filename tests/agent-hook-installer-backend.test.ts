@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -25,6 +25,7 @@ type AgentHookInstallerBackend = {
     getPlatform?: () => NodeJS.Platform
     getAgentHookScriptPath?: () => string
     getJsRuntimeExecutable?: () => string
+    getAgentSocketPath?: () => string
     runCommand?: (command: string, args: string[], env: NodeJS.ProcessEnv) => Promise<void>
   }) => void
   installAgentHook: (input: { source: AgentHookInstallerSource }) => Promise<{ ok: boolean; errorMessage?: string }>
@@ -54,6 +55,38 @@ const loadBackend = async () => {
 }
 
 describe('agent hook installer backend', () => {
+  it('does not install incomplete Antigravity reporting commands before the local socket is ready', async () => {
+    const backend = await loadBackend()
+    const root = await mkdtemp(join(tmpdir(), 'aiopsterm-antigravity-not-ready-'))
+    cleanupDirs.push(root)
+    backend.configureAgentHookInstallerRuntime({ getHomeDir: () => root, getAgentHookScriptPath: () => '/opt/aiopsterm-agent-hook.js' })
+    try {
+      expect(await backend.installAgentHook({ source: 'antigravity' })).toMatchObject({ ok: false, errorCode: 'AGENT_HOOK_SOCKET_MISSING' })
+      await expect(readFile(join(root, '.gemini', 'config', 'hooks.json'))).rejects.toHaveProperty('code', 'ENOENT')
+    } finally { backend.configureAgentHookInstallerRuntime() }
+  })
+  it('installs Antigravity into the shared global config and removes only its own definition', async () => {
+    const backend = await loadBackend()
+    const root = await mkdtemp(join(tmpdir(), 'aiopsterm-antigravity-installer-'))
+    cleanupDirs.push(root)
+    const configPath = join(root, '.gemini', 'config', 'hooks.json')
+    const userConfig = { custom: { SessionStart: [{ type: 'command', command: 'existing-hook' }] } }
+    await mkdir(join(root, '.gemini', 'config'), { recursive: true })
+    await writeFile(configPath, JSON.stringify(userConfig))
+    backend.configureAgentHookInstallerRuntime({ getHomeDir: () => root, getEnv: () => ({ PATH: '' }), getPlatform: () => 'linux',
+      getAgentHookScriptPath: () => '/opt/aiopsterm-agent-hook.js', getJsRuntimeExecutable: () => '/opt/aiopsterm',
+      getAgentSocketPath: () => '/tmp/aiopsterm-agent.sock' })
+    try {
+      expect(await backend.installAgentHook({ source: 'antigravity' })).toMatchObject({ ok: true,
+        data: { status: { source: 'antigravity', configPath, installed: true } } })
+      const installed = JSON.parse(await readFile(configPath, 'utf8'))
+      expect(installed.custom).toEqual(userConfig.custom)
+      expect(installed['aiopsterm-session'].SessionStart[0].command).toContain("--external-socket '/tmp/aiopsterm-agent.sock'")
+      expect(await backend.uninstallAgentHook({ source: 'antigravity' })).toMatchObject({ ok: true,
+        data: { status: { installed: false } } })
+      expect(JSON.parse(await readFile(configPath, 'utf8'))).toEqual(userConfig)
+    } finally { backend.configureAgentHookInstallerRuntime() }
+  })
   it('installs Codex hooks without removing existing user hooks', async () => {
     const { __testing, agentHookCommandFor, mergeAgentHookJson } = await loadBackend()
     const codex = __testing.hookDefinitions.find((definition) => definition.source === 'codex')!
