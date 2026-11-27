@@ -3,7 +3,7 @@
 For supported third-party boundaries and examples, start with the [Developer Integration Guides](../developer/index.md).
 
 - [IM Gateway](im-gateway.md)
-- [IM 内嵌 Codex 控制与输出切换提案（未实现）](im-codex-control-design.md)
+- [IM 内嵌 Codex 绑定与终端切换设计（未实现）](im-codex-control-design.md)
 - [语音输入与输入目标保护](voice-input.md)
 - [Codex CLI AI Panel](codex-cli-ai-panel.md)
 - [File Transfer Recovery](file-transfer-recovery.md)
