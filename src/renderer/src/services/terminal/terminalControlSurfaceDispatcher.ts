@@ -1,3 +1,4 @@
+import { dispatchAiTerminalControl } from '@/services/ai/aiTerminalControlRegistry'
 import {
   controlFail,
   controlOk,
@@ -99,6 +100,7 @@ export const createTerminalControlSurfaceDispatcher = ({
 }: TerminalControlSurfaceDispatcherDependencies) => {
   const handleControlRequest = async (request: ControlRequest): Promise<ControlResponse> => {
     const params = request.params || {}
+    if (request.method.startsWith('im.ai.')) return dispatchAiTerminalControl(request.method, params)
     if (request.method === 'session.export') return controlOk({ snapshot: sessionControlHandlers.exportSessionSnapshotForControl(params) })
     if (request.method === 'session.restore') return sessionControlHandlers.restoreSessionSnapshotForControl(params)
     if (request.method === 'settings.open') return workspaceControlHandlers.handleSettingsOpenControlRequest(params)

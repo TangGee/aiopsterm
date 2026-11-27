@@ -1,3 +1,7 @@
+import { registerAiTerminalControl } from './aiTerminalControlRegistry'
+import { createAiTerminalControlHandler } from './aiTerminalControl'
+import { codexSessionClient } from './codexSessionClient'
+import type { AiTerminalControlSession } from '@shared/contracts/aiTerminalControl'
 import { computed, reactive, ref, watch, type ComponentPublicInstance } from 'vue'
 import {
   readStoredAiPanelMode,
@@ -846,7 +850,7 @@ export const createAiPanelCodexConversationRuntime = (options: AiPanelCodexConve
     return true
   }
 
-  const createNewCodexConversation = async (target: CodexSessionTargetContext | null = null) => {
+  const createNewCodexConversation = async (target: CodexSessionTargetContext | null = null, created?: (conversation: AiPanelCodexConversation) => void) => {
     if (codexProductSessionsHydrating) await codexProductSessionsHydrating
     else if (!codexProductSessionsHydrated && !codexConversations.value.length) await hydrateCodexProductSessions()
     const previousSyncSource = workspaceLinkSyncSource
@@ -866,6 +870,7 @@ export const createAiPanelCodexConversationRuntime = (options: AiPanelCodexConve
       aiPanelCodexTerminalRuntime.ensureTerminal(conversation)
       aiPanelCodexTerminalRuntime.syncConversationSurfaces({ forceActiveGeometry: true })
       if (target) await startCodexSession(conversation)
+      created?.(conversation)
       return true
     } finally {
       workspaceLinkSyncSource = previousSyncSource
@@ -1108,7 +1113,47 @@ export const createAiPanelCodexConversationRuntime = (options: AiPanelCodexConve
     }
   }
 
+  const describeAiTerminal = (conversation: AiPanelCodexConversation): AiTerminalControlSession | null => {
+    const target = currentBoundCodexTarget(conversation)
+    if (!conversation.sessionId || conversation.status !== 'ready' || !target?.sessionId || !target.panelId) return null
+    return { id: conversation.id, runtimeId: conversation.sessionId, title: codexConversationTitle(conversation), target: { sessionId: target.sessionId, panelId: target.panelId } }
+  }
+  const requireAiConversation = (id: string) => {
+    const conversation = codexConversations.value.find(item => item.id === id)
+    if (!conversation || !describeAiTerminal(conversation)) throw new Error('AI_TERMINAL_NOT_READY')
+    return conversation
+  }
+  const stopAiTerminalControl = registerAiTerminalControl(createAiTerminalControlHandler({
+    list: () => codexConversations.value.map(describeAiTerminal).filter((item): item is AiTerminalControlSession => Boolean(item)),
+    create: async target => {
+      const panel = options.panels().find(item => item.id === target.panelId && item.sessionId === target.sessionId && isTerminalWorkspacePanel(item))
+      if (!panel) throw new Error('AI_TARGET_NOT_FOUND')
+      if (!await hydrateCodexProductSessions()) throw new Error('AI_SESSION_REGISTRY_UNAVAILABLE')
+      if (!options.panels().some(item => item === panel && item.sessionId === target.sessionId)) throw new Error('AI_TARGET_CHANGED')
+      aiPanelMode.value = 'codex'
+      storeAiPanelMode('codex')
+      let result: AiTerminalControlSession | null = null
+      await createNewCodexConversation(codexTargetContextFromPanel(panel), conversation => { result = describeAiTerminal(conversation) })
+      if (!result) throw new Error('AI_CREATE_FAILED')
+      return result
+    },
+    write: async (id, text) => {
+      const conversation = requireAiConversation(id)
+      const before = describeAiTerminal(conversation)!
+      await aiPanelCodexTerminalRuntime.syncTargetContext({ conversation, force: true, strict: true })
+      const after = describeAiTerminal(conversation)
+      if (!after || after.runtimeId !== before.runtimeId || after.target.sessionId !== before.target.sessionId || after.target.panelId !== before.target.panelId) throw new Error('AI_TARGET_CHANGED')
+      const write = codexSessionClient.writeCodexSession()
+      if (!write) throw new Error('AI_WRITE_UNAVAILABLE')
+      const response = await write(before.runtimeId, text)
+      if (!response?.ok) throw new Error('AI_WRITE_FAILED')
+    },
+    read: id => aiPanelCodexTerminalRuntime.readForControl(requireAiConversation(id)),
+    screenshot: id => aiPanelCodexTerminalRuntime.readForControl(requireAiConversation(id), true)
+  }))
+
   const dispose = () => {
+    stopAiTerminalControl?.()
     stopProductSessionChanged?.()
     codexConversations.value.forEach((conversation) => {
       options.removeAiAttentionItem(codexAttentionId(conversation))

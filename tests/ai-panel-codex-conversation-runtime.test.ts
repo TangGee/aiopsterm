@@ -1,3 +1,4 @@
+import { dispatchAiTerminalControl } from '../src/renderer/src/services/ai/aiTerminalControlRegistry'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 import { aiPanelModeStorageKey, aiPanelWorkspaceLinkModeStorageKey } from '@/services/ai/aiPanelModeRuntime'
@@ -116,6 +117,7 @@ const originalProductSessionMethods = {
 
 const createTerminalRuntime = () => {
   const calls = {
+    readForControl: vi.fn(async () => 'AI screen'),
     clearConversationOutput: vi.fn(),
     clearSessionTarget: vi.fn(async () => undefined),
     copySelectionFromContextMenu: vi.fn(),
@@ -156,6 +158,7 @@ const createTerminalRuntime = () => {
         })
       })
       return {
+      readForControl: calls.readForControl,
       applyTerminalSettings: calls.applyTerminalSettings,
       clearConversationOutput: calls.clearConversationOutput,
       clearSessionTarget: calls.clearSessionTarget,
@@ -1494,4 +1497,42 @@ describe('aiPanelCodexConversationRuntime', () => {
     runtime.dispose()
     expect(unsubscribe).toHaveBeenCalledTimes(1)
   })
+  it.each([false, true])('creates an IM AI session for the specified work terminal and lists the same desktop conversation (agent mode %s)', async agentMode => {
+    const harness = createHarness({ agentMode })
+    const target = { sessionId: 'terminal-ssh', panelId: 'panel-ssh' }
+    const created = await dispatchAiTerminalControl('im.ai.create', target)
+    expect(created.ok).toBe(true)
+    const session = created.data?.session as { id: string; runtimeId: string; target: typeof target }
+    expect(session.target).toEqual(target)
+    expect(harness.runtime.codexConversations.value.find(item => item.id === session.id)?.sessionId).toBe(session.runtimeId)
+    const listed = await dispatchAiTerminalControl('im.ai.list', {})
+    expect(listed.data?.sessions).toContainEqual(session)
+    expect(await dispatchAiTerminalControl('im.ai.read', { ...target, ai: { id: session.id, runtimeId: session.runtimeId } })).toMatchObject({ ok: true, data: { text: 'AI screen' } })
+    harness.runtime.dispose()
+    expect((await dispatchAiTerminalControl('im.ai.list', {})).ok).toBe(false)
+  })
+  it('writes IM input to the paired runtime only after strict target synchronization', async () => {
+    const originalWrite = window.aiops.writeCodexSession
+    const write = vi.fn(async (id: string, text: string) => ({ ok: true as const, data: { id, bytes: new TextEncoder().encode(text).length } }))
+    window.aiops.writeCodexSession = write
+    const harness = createHarness()
+    try {
+      const target = { sessionId: 'terminal-ssh', panelId: 'panel-ssh' }
+      const created = await dispatchAiTerminalControl('im.ai.create', target)
+      const session = created.data!.session as { id: string; runtimeId: string }
+      const params = { ...target, ai: { id: session.id, runtimeId: session.runtimeId }, text: '\u001b[A' }
+      expect((await dispatchAiTerminalControl('im.ai.write', params)).ok).toBe(true)
+      expect(write).toHaveBeenCalledWith(session.runtimeId, '\u001b[A')
+      expect(harness.terminalRuntime.calls.syncTargetContext).toHaveBeenLastCalledWith(expect.objectContaining({ force: true, strict: true }))
+      harness.terminalRuntime.calls.syncTargetContext.mockRejectedValueOnce(new Error('target missing'))
+      expect((await dispatchAiTerminalControl('im.ai.write', { ...params, text: 'do not send' })).ok).toBe(false)
+      expect(write).toHaveBeenCalledTimes(1)
+      harness.terminalRuntime.calls.syncTargetContext.mockImplementationOnce(async () => {
+        harness.runtime.codexConversations.value.find(item => item.id === session.id)!.sessionId = 'replacement-runtime'
+      })
+      expect((await dispatchAiTerminalControl('im.ai.write', params)).ok).toBe(false)
+      expect(write).toHaveBeenCalledTimes(1)
+    } finally { harness.runtime.dispose(); window.aiops.writeCodexSession = originalWrite }
+  })
+
 })

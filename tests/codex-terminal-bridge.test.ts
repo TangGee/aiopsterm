@@ -1976,4 +1976,25 @@ describe('Codex terminal bridge runtime', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+  it('holds manual input ownership across text and Enter before dispatching queued AI commands', async () => {
+    const bridge = await loadBridge()
+    const writes: string[] = []
+    bridge.registerCodexTerminalBridgeSession({ id: 'manual-session', kind: 'ssh', window: {} as never, write: (data: string | Buffer) => writes.push(String(data)) })
+    const release = bridge.acquireCodexTerminalManualInput('manual-session')
+    expect(() => bridge.acquireCodexTerminalManualInput('manual-session')).toThrow('BUSY')
+    const immediate = await bridge.callCodexTerminalBridgeTool('run_command', { sessionId: 'manual-session', command: 'hostname', mode: 'return_immediately' })
+    expect(immediate).toMatchObject({ ok: false, errorCode: 'TERMINAL_COMMAND_BUSY' })
+    const pending = bridge.callCodexTerminalBridgeTool('run_command', { sessionId: 'manual-session', command: 'pwd', commandId: 'queued-manual', mode: 'wait' })
+    expect(writes).toEqual([])
+    release()
+    expect(writes).toHaveLength(1)
+    expect(() => bridge.acquireCodexTerminalManualInput('manual-session')).toThrow('BUSY')
+    bridge.appendCodexTerminalBridgeData('manual-session', '__AIOPSTERM_CODEX_START_queued-manual__\n/tmp\n__AIOPSTERM_CODEX_END_queued-manual__:0\n')
+    await expect(pending).resolves.toMatchObject({ ok: true })
+    const next = bridge.acquireCodexTerminalManualInput('manual-session')
+    release()
+    expect(() => bridge.acquireCodexTerminalManualInput('manual-session')).toThrow('BUSY')
+    next()
+  })
+
 })

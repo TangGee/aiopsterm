@@ -9,6 +9,10 @@ export const gatewayConversationKey = (message: GatewayMessage) => digest([messa
 const receiptKey = (message: GatewayMessage) => digest([message.provider, message.accountId, message.tenantId, message.messageId])
 const validKey = (key: string) => /^[a-f0-9]{64}$/.test(key)
 const validId = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\x00-\x1f]/.test(value)
+const validBinding = (binding: GatewayBinding) => validId(binding?.sessionId) && validId(binding?.panelId) &&
+  (binding.surface === undefined || binding.surface === 'terminal' || binding.surface === 'ai') &&
+  (binding.ai === undefined || validId(binding.ai?.id) && validId(binding.ai?.runtimeId)) &&
+  (binding.surface !== 'ai' || Boolean(binding.ai))
 export class GatewayStateStore {
   private state: State = { version: 1, receipts: {}, bindings: {} }
   constructor(private path?: string) {
@@ -18,7 +22,7 @@ export class GatewayStateStore {
     if (value?.version !== 1 || !value.receipts || !value.bindings || typeof value.receipts !== 'object' || typeof value.bindings !== 'object' || Array.isArray(value.receipts) || Array.isArray(value.bindings) ||
       Object.keys(value.receipts).length > 10000 || Object.keys(value.bindings).length > 1000 ||
       !Object.entries(value.receipts).every(([key, time]) => validKey(key) && Number.isFinite(time)) ||
-      !Object.entries(value.bindings).every(([key, binding]) => validKey(key) && validId(binding?.sessionId) && validId(binding?.panelId))) throw new Error('IM_GATEWAY_STATE_INVALID')
+      !Object.entries(value.bindings).every(([key, binding]) => validKey(key) && validBinding(binding))) throw new Error('IM_GATEWAY_STATE_INVALID')
     this.state = value
   }
   private replace(next: State) {
@@ -43,6 +47,7 @@ export class GatewayStateStore {
   bind(key: string, binding?: GatewayBinding) {
     const bindings = { ...this.state.bindings }
     if (binding) {
+      if (!validBinding(binding)) throw new Error('IM_GATEWAY_STATE_INVALID')
       if (!bindings[key] && Object.keys(bindings).length >= 1000) throw new Error('IM_GATEWAY_BINDING_LIMIT')
       bindings[key] = binding
     } else delete bindings[key]

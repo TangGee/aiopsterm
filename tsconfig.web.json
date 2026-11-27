@@ -26,6 +26,8 @@
     "tests/files-cross-host-transfer-runtime.test.ts",
     "tests/files-resumable-transfer.test.ts",
     "tests/im-gateway-core-backend.test.ts",
+    "tests/im-gateway-ai-backend.test.ts",
+    "tests/im-gateway-ai-port-backend.test.ts",
     "tests/im-gateway-auth-backend.test.ts",
     "tests/main-terminal-ssh-auth-backend.test.ts",
     "tests/im-gateway-input-backend.test.ts",

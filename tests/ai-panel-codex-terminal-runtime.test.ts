@@ -1147,4 +1147,26 @@ describe('aiPanelCodexTerminalRuntime', () => {
 
     expect(terminal.write).toHaveBeenCalledWith('hidden output', expect.any(Function))
   })
+  it('reads hidden AI output without switching desktop focus and rejects a screen from a restarted runtime', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const conversation = createConversation()
+    const clientBundle = createClient()
+    const harness = createRuntime(conversation, clientBundle)
+    harness.runtime.setHostElement(conversation, host)
+    await harness.runtime.startSession(conversation)
+    const terminal = conversation.terminal!
+    terminal.write.mockClear()
+    harness.setActiveConversationId('another-tab')
+    clientBundle.emitData({ id: conversation.sessionId, data: 'hidden pending output' })
+    const screen = vi.fn(async () => ({ text: 'hidden screen' }))
+    Object.assign(terminal, { readScreen: screen, captureScreen: vi.fn(async () => 'screen image') })
+    expect(await harness.runtime.readForControl(conversation)).toBe('hidden screen')
+    expect(screen).toHaveBeenCalledWith(120, false, false, true)
+    expect(terminal.write).toHaveBeenCalledWith('hidden pending output', expect.any(Function))
+    expect(await harness.runtime.readForControl(conversation, true)).toBe('screen image')
+    screen.mockImplementationOnce(async () => { conversation.sessionId = 'replacement'; return { text: 'late screen' } })
+    await expect(harness.runtime.readForControl(conversation)).rejects.toThrow('CHANGED')
+  })
+
 })

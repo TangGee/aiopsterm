@@ -82,6 +82,18 @@ type CodexTerminalBridgeRequest = {
 }
 
 const sessions = new Map<string, CodexTerminalBridgeSession>()
+const manualInputLeases = new Map<string, symbol>()
+export const acquireCodexTerminalManualInput = (sessionId: string) => {
+  const queue = terminalCommandQueues.get(sessionId)
+  if (manualInputLeases.has(sessionId) || queue?.activeCommandId || queue?.queuedCommandIds.length || queue?.isolatedReason) throw new Error('TERMINAL_COMMAND_BUSY')
+  const token = Symbol()
+  manualInputLeases.set(sessionId, token)
+  return () => {
+    if (manualInputLeases.get(sessionId) !== token) return
+    manualInputLeases.delete(sessionId)
+    dispatchNextTerminalCommand(sessionId)
+  }
+}
 const pendingCommands = new Map<string, PendingCommand>()
 const terminalCommandQueues = new Map<string, TerminalCommandQueue>()
 const terminalOutputHistories = new Map<string, TerminalOutputHistory>()
@@ -657,7 +669,7 @@ const beginActiveTerminalCommandInterrupt = (pending: PendingCommand, response: 
 
 function dispatchNextTerminalCommand(sessionId: string) {
   const queue = terminalCommandQueues.get(sessionId)
-  if (!queue || queue.activeCommandId || queue.isolatedReason) return
+  if (!queue || queue.activeCommandId || queue.isolatedReason || manualInputLeases.has(sessionId)) return
   const session = sessions.get(sessionId)
   for (;;) {
     const commandId = queue.queuedCommandIds.shift()
@@ -1099,7 +1111,7 @@ const runTerminalCommand = async (params: Record<string, unknown>): Promise<Code
   if (mode === 'return_immediately') {
     const queue = terminalCommandQueues.get(session.id)
     if (queue?.isolatedReason) return isolatedTerminalCommandResponse(session, queue.isolatedReason)
-    if (queue?.activeCommandId || queue?.queuedCommandIds.length) {
+    if (queue?.activeCommandId || queue?.queuedCommandIds.length || manualInputLeases.has(session.id)) {
       return {
         ok: false,
         errorCode: 'TERMINAL_COMMAND_BUSY',
@@ -1462,6 +1474,7 @@ export const closeCodexTerminalBridgeServer = () => {
       errorMessage: 'The aiopsterm terminal bridge closed before command output completed.'
     })
   }
+  manualInputLeases.clear()
   pendingCommands.clear()
   terminalCommandQueues.clear()
   terminalOutputHistories.clear()

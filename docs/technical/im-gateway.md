@@ -8,7 +8,7 @@
 - `src/main/ipc/imGateway.ts`：组装独立配置存储、系统加密、状态文件、适配器注册表、终端端口和运行日志；注册 status/save/terminals IPC。
 - `backend/imGateway/gatewayManager.ts`：配置校验、凭据更新、串行保存及连接生命周期。重新配置先停止旧适配器与队列，再应用新权限。异步加载完成和迟到的连接回调受版本号、关闭状态保护。
 - `gatewayCore.ts`：统一消息校验、用户和主机授权、聊天绑定、消息去重、会话队列、命令解析、一次性卡片选择及输出订阅生命周期。
-- `gatewayTypes.ts`：`GatewayMessage`、`GatewayAdapter`、`GatewayTerminalPort`。适配器只负责 start/stop/reply/send/sendScreen，不拥有执行权限。
+- `gatewayTypes.ts`：`GatewayMessage`、`GatewayAdapter`、`GatewayTerminalPort`、`GatewayAiPort`。适配器只负责 start/stop/reply/send/sendScreen，不拥有执行权限。
 - `feishuAdapter.ts`：官方 `@larksuiteoapi/node-sdk` 1.76.0 的长连接消息、卡片回调接收及消息回复/主动推送。延迟导入，默认关闭时不加载 SDK。获取当前机器人的 open_id 后才接受群聊 @；不把任意机器人提及当成本应用提及。
 - `gatewayTerminalPort.ts`：复用现有 [Control Socket 内部调用边界](control-socket.md) 的 terminal.list/send_text/read_screen、asset.list/ssh.connect 和 surface.create，不监听新网络端口。新建时指定资产 ID、`exactAssetId: true` 且 `reuse: false`，防止资产删除后按名称匹配到另一主机，本机通过 `surface.create` 的 `autoConnect: true` 启动 PTY 后等待对应面板的会话就绪；失败保留 tab。写入仅使用精确 sessionId；读取同时指定 panelId 和 sessionId，并校验返回的会话身份。
 
@@ -22,6 +22,12 @@
 - 如流通过 `infoflowScreen.ts` 实现 `sendScreen`，持续重绘以轻交互卡主动替换同一卡片，复用输出订阅约 3 秒的刷新节流，不再等待 4 秒静止。`GatewayScreenSender` 接收可选的发送有效性检查，排队及取得令牌后复核绑定和输出代次，停止时中止请求。Telegram sendScreen 将长屏幕截断到消息长度限制，编辑失败不回退为新消息。
 
 增加渠道时，实现适配器、把厂商事件规范化为统一消息、在注册表添加 provider，并增加配置界面和厂商协议用例。必须保留核心授权与去重检查，不能让适配器直接调用终端。当前配置只启用一个 provider/account，并未实现多渠道同时连接。
+
+## 内嵌 AI 终端端口
+
+`gatewayAiPort.ts` 通过主进程内部 renderer dispatcher 接入右侧现有 AI PTY，不注册公共 Control Socket 方法。核心绑定保存工作终端身份、可选 AI 会话及运行身份、当前操作侧；命令和自动输出选择同一端口。切换不改写 AI 自身的工作目标。配对验证、隐藏标签读屏、输入互斥、主机名称匹配及用例映射集中见 [IM 内嵌 AI 终端绑定与切换](im-ai-terminal-design.md)。
+
+工作终端继续订阅主进程 PTY 事件；AI 屏幕由 renderer 维护，通过每秒检查触发中继去重和渠道节流。网关不调用模型 API，也不解析或自动接受 AI 的原生确认。`/auth` 仍通过工作终端认证入口处理。
 
 ## 如流 OpenHub 接口边界
 

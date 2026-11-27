@@ -46,6 +46,9 @@ export type AiPanelCodexTerminalSettings = Pick<
 >
 
 export type AiPanelCodexTerminalLike = {
+  readScreen?: (tailLines?: number, normalBuffer?: boolean, capture?: boolean, strict?: boolean) => Promise<{ text: string }>
+  captureScreen?: () => Promise<string>
+  buffer?: XtermTerminal['buffer']
   cols: number
   rows: number
   options: XtermRuntimeOptions
@@ -430,12 +433,13 @@ export const createAiPanelCodexTerminalRuntime = <TConversation extends AiPanelC
     return queued
   }
 
+  const remoteReads = new Set<TConversation>()
   const scheduleCodexOutputFlush = (conversation: TConversation) => {
     const state = outputStateFor(conversation)
     const queue = state.queue
     if (queue.disposed || queue.inFlight || queue.scheduledFlush !== null) return
     if (!conversation.terminal || !conversation.host?.isConnected) return
-    if (!isThreadedConversationTerminal(conversation) && !isConversationVisible(conversation)) return
+    if (!isThreadedConversationTerminal(conversation) && !isConversationVisible(conversation) && !remoteReads.has(conversation)) return
     if (!queue.pending.length && !queue.clearAfterInFlight) return
     queue.scheduledFlush = requestOutputFlush(() => flushQueuedCodexOutput(conversation))
   }
@@ -446,7 +450,7 @@ export const createAiPanelCodexTerminalRuntime = <TConversation extends AiPanelC
     queue.scheduledFlush = null
     if (queue.disposed || queue.inFlight) return
     if (!conversation.terminal || !conversation.host?.isConnected) return
-    if (!isThreadedConversationTerminal(conversation) && !isConversationVisible(conversation)) return
+    if (!isThreadedConversationTerminal(conversation) && !isConversationVisible(conversation) && !remoteReads.has(conversation)) return
     if (!queue.pending.length) {
       if (queue.clearAfterInFlight) {
         queue.clearAfterInFlight = false
@@ -738,15 +742,19 @@ export const createAiPanelCodexTerminalRuntime = <TConversation extends AiPanelC
     }) || null
   }
 
-  const syncTargetContext = async (syncOptions: { force?: boolean; conversation?: TConversation | null } = {}) => {
+  const syncTargetContext = async (syncOptions: { strict?: boolean; force?: boolean; conversation?: TConversation | null } = {}) => {
     const conversation = syncOptions.conversation || options.activeConversation()
     const setCodexSessionTarget = client.setCodexSessionTarget()
-    if (!conversation || !setCodexSessionTarget) return
+    if (!conversation || !setCodexSessionTarget) {
+      if (syncOptions.strict) throw new Error('AI_TARGET_BRIDGE_UNAVAILABLE')
+      return
+    }
     const target = options.currentBoundTarget(conversation)
     const syncPlan = prepareCodexTargetSync(conversation, target, syncOptions.force)
     if (!syncPlan) return
     try {
       const result = await setCodexSessionTarget(conversation.sessionId, syncPlan.target)
+      if (syncOptions.strict && (!result?.ok || !result.data?.registered)) throw new Error('AI_TARGET_NOT_REGISTERED')
       const fields = {
         sessionId: conversation.sessionId,
         targetSessionId: syncPlan.target.sessionId,
@@ -758,6 +766,7 @@ export const createAiPanelCodexTerminalRuntime = <TConversation extends AiPanelC
       else log('warn', 'renderer.codex-target.unavailable', fields)
     } catch (error) {
       markCodexTargetSyncFailed(conversation)
+      if (syncOptions.strict) throw error
       log('warn', 'renderer.codex-target.update-failed', {
         sessionId: conversation.sessionId,
         targetSessionId: syncPlan.target.sessionId,
@@ -1111,7 +1120,39 @@ export const createAiPanelCodexTerminalRuntime = <TConversation extends AiPanelC
     clearCodexDisplayOutput(conversation)
   }
 
+  const readForControl = async (conversation: TConversation, capture = false): Promise<string> => {
+    const terminal = conversation.terminal
+    const sessionId = conversation.sessionId
+    if (!terminal || !sessionId) throw new Error('AI_TERMINAL_NOT_READY')
+    remoteReads.add(conversation)
+    try {
+      const queue = outputStateFor(conversation).queue
+      const deadline = Date.now() + 2000
+      while (queue.pending.length || queue.inFlight) {
+        if (Date.now() > deadline || queue.disposed) throw new Error('AI_TERMINAL_SCREEN_BUSY')
+        if (queue.scheduledFlush !== null) { cancelOutputFlush(queue.scheduledFlush); queue.scheduledFlush = null }
+        flushQueuedCodexOutput(conversation)
+        if (queue.pending.length || queue.inFlight) await new Promise(resolve => setTimeout(resolve, 5))
+      }
+      let result: string
+      if (capture) {
+        if (!terminal.captureScreen) throw new Error('AI_TERMINAL_CAPTURE_UNAVAILABLE')
+        result = await terminal.captureScreen()
+      } else if (terminal.readScreen) result = (await terminal.readScreen(120, false, false, true)).text
+      else {
+        const buffer = terminal.buffer?.active
+        if (!buffer) throw new Error('AI_TERMINAL_SCREEN_UNAVAILABLE')
+        const lines: string[] = []
+        for (let index = Math.max(0, buffer.length - 120); index < buffer.length; index++) lines.push(buffer.getLine(index)?.translateToString(true) || '')
+        result = lines.join('\n')
+      }
+      if (conversation.sessionId !== sessionId || conversation.terminal !== terminal) throw new Error('AI_TERMINAL_CHANGED')
+      return result
+    } finally { remoteReads.delete(conversation) }
+  }
+
   return {
+    readForControl,
     applyTerminalSettings,
     clearSessionTarget,
     copySelection,

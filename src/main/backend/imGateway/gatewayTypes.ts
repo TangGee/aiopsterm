@@ -1,3 +1,4 @@
+import type { AiTerminalControlSession } from '@shared/contracts/aiTerminalControl'
 import type { ControlTerminalSummary } from '@shared/contracts/control'
 import type { ImGatewayConnectionState } from '@shared/contracts/imGateway'
 import type { TerminalAuthRequest } from '../terminal/terminalAuthRequests'
@@ -25,7 +26,16 @@ export type GatewayCard = { title: string; text: string; buttons: { label: strin
 export type GatewayImage = { image: string; valid?: () => Promise<boolean> }
 export type GatewayReply = string | GatewayCard | GatewayImage
 export type GatewayHost = { id: string; name: string; host: string }
-export type GatewayBinding = { sessionId: string; panelId: string }
+export type GatewayBinding = { sessionId: string; panelId: string; ai?: { id: string; runtimeId: string }; surface?: 'terminal' | 'ai' }
+export type GatewayAiSession = AiTerminalControlSession
+export type GatewayAiPort = {
+  list: () => Promise<GatewayAiSession[]>
+  create: (target: GatewayBinding, active: () => boolean) => Promise<GatewayAiSession>
+  write: (binding: GatewayBinding, text: string) => Promise<void>
+  read: (binding: GatewayBinding) => Promise<string>
+  screenshot: (binding: GatewayBinding) => Promise<string>
+  subscribe: (binding: GatewayBinding, receive: (data: string) => void) => () => void
+}
 export type GatewayAuditFields = {
   reason?: string
   sourceMessageId?: string
@@ -41,6 +51,8 @@ export type GatewayAuditFields = {
 export type GatewayAudit = (event: string, message: GatewayMessage, action?: string, fields?: GatewayAuditFields) => void
 export type GatewayScreenSender = (message: GatewayMessage, text: string, previousMessageId?: string, valid?: () => Promise<boolean>) => Promise<string>
 export type GatewayTerminalPort = {
+  ai?: GatewayAiPort
+  acquireInput?: (binding: GatewayBinding) => (() => void)
   auth?: {
     current: (sessionId: string) => TerminalAuthRequest | undefined
     submit: (sessionId: string, nonce: string, responses: string[]) => boolean

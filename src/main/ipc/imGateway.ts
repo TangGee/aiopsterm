@@ -1,3 +1,6 @@
+import { createGatewayAiPort } from '../backend/imGateway/gatewayAiPort'
+import { dispatchRendererControlRequest } from '../backend/control/controlSocketRendererRuntime'
+import { acquireCodexTerminalManualInput } from '../backend/codex/codexTerminalBridge'
 import { app, safeStorage, type IpcMain } from 'electron'
 import Store from 'electron-store'
 import { join } from 'path'
@@ -11,6 +14,8 @@ import { logRuntimeEvent } from '../backend/app/runtimeLog'
 export const registerImGatewayIpc = (ipcMain: IpcMain) => {
   let manager: GatewayManager | undefined
   const terminal = createGatewayTerminalPort(invokeControlSocketMethod)
+  terminal.ai = createGatewayAiPort((method, params) => dispatchRendererControlRequest(method, params || {}))
+  terminal.acquireInput = binding => acquireCodexTerminalManualInput(binding.sessionId)
   const initialize = async () => {
     try {
       const store = new Store<GatewaySavedSettings>({ name: 'im-gateway', defaults: { config: defaultImGatewayConfig, encryptedSecret: '' } })

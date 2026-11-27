@@ -31,7 +31,7 @@ Use **Save and apply**, then check that the status is **Connected**. Saved setti
 1. Send `/sessions` in a direct message to the bot and choose a terminal by name. No sessionId copying is needed; the card supports pagination.
 2. Choose **New terminal**, or send `/new`, to select a local terminal or an authorized saved SSH host. A new desktop tab is bound after its terminal session is created; SSH authentication may still be pending.
 3. Send ordinary text such as `pwd`. It is entered in the bound terminal with Return, and output is forwarded automatically. If Codex is already running there, your text goes to Codex.
-4. To switch terminals, choose another through `/sessions` or use `/bind <sessionId>`. A successful switch stops forwarding the previous terminal's output without requiring `/unbind`. A failed switch retains the previous binding; the old terminal keeps running.
+4. To switch terminals, choose another through `/sessions` or use `/bind <sessionId/host-name>`. A successful switch stops forwarding the previous terminal's output without requiring `/unbind`. A failed switch retains the previous binding; the old terminal keeps running.
 
 `/binding` (or `/status`) shows the bound terminal, host, and connection state. Three-key combinations include `/key ctrl shift c`, `/key ctrl alt c`, and `/key ctrl shift up`; plus separators such as `ctrl+shift+c` also work. Keys go to the terminal program, not desktop shortcuts such as Copy. Extended combinations require support from the receiving program.
 
@@ -50,3 +50,5 @@ Combine `ctrl` (aliases `control`, `c`), `alt`, and `shift` using spaces, plus s
 `/screenshot` sends a PNG of the bound terminal's current output screen, including text colors and menu selections. Background tabs work without changing desktop focus. This renders terminal cells rather than recording the desktop, so no OS screen-recording permission is needed. User, chat and terminal authorization still apply; the image is uploaded to Feishu and sent to this conversation. The bot needs access to the image upload API. Upload failures produce a text reply suggesting `/read`. Images exclude the mouse, blinking cursor and app chrome; font rendering may differ slightly. Images are limited to 4096 pixels per dimension and are not saved locally.
 
 If these commands are unknown, launch the updated aiopsterm build and rebind with `/sessions`. Republishing the Feishu app alone does not update local code. Finish active terminal tasks before exiting the old app.
+
+For host-name binding and creation, `/ai` attachment to the embedded AI terminal, and `/switch t` or `/switch c` to switch both input and output, see [Embedded AI terminals](../../im-gateway.md#内嵌-ai-终端).
