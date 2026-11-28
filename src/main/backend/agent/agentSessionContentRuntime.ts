@@ -20,6 +20,7 @@ import type {
 import type { AiAgentSessionSource, ManagedAiSessionRecord } from '@shared/contracts/managedAiSessions'
 import type { AgentSessionParserDefinition } from '@shared/contracts/agentSessionParsers'
 import { builtinAgentSessionParserDefinitions } from '@shared/agentSessionParserConfigRuntime'
+import { antigravityHistoryRoots, antigravityTranscriptPaths } from './antigravityHistoryPaths'
 import {
   cleanOptionalText,
   cleanText,
@@ -360,6 +361,9 @@ const sourceUsesJsonl = (config: AgentSessionContentRuntimeConfig, source: AiAge
   jsonlSources.has(source) || parserForSource(config, source)?.storage.kind === 'jsonl'
 
 const sourceEditState = (config: AgentSessionContentRuntimeConfig, source: AiAgentSessionSource) => {
+  if (source === 'antigravity') {
+    return { editable: false, reason: 'Antigravity transcripts are read-only exports; editing them does not update the native conversation.' }
+  }
   if (source !== 'opencode' && !sourceUsesJsonl(config, source)) {
     return { editable: false, reason: 'This AI source does not expose writable local conversation content.' }
   }
@@ -401,6 +405,9 @@ const findJsonlTranscriptPath = (session: ManagedAiSessionRecord | null, source:
   if (transcriptPath && existsSync(transcriptPath)) return transcriptPath
   const home = config.getHomeDir()
   const env = config.getEnv()
+  if (source === 'antigravity' && session && /^[^/\\.][^/\\]*$/.test(session.id)) {
+    return antigravityHistoryRoots(home).flatMap((root) => antigravityTranscriptPaths(root.path, session.id)).find((path) => existsSync(path))
+  }
   if (source === 'codex') {
     const files = collectFiles(join(codexHomeFor(env, home), 'sessions'))
     return files.find((file) => resolve(file.path).replace(/\.[^.]+$/, '').split(/[\\/]/).pop() === session?.id)?.path
@@ -722,7 +729,7 @@ const readNonJsonlContentForSession = async (config: AgentSessionContentRuntimeC
   }
   const sourceRevision = `${session.updatedAt}:${session.events.length}`
   const records = buildEventRecords({ session, sourceRevision, maxContentChars })
-  const unsupportedReason = sourceEditState(config, session.source).editable
+  const unsupportedReason = sourceUsesJsonl(config, session.source) || sourceEditState(config, session.source).editable
     ? 'The local transcript store for this session was not found.'
     : 'This AI source is indexed as events only in this version.'
   return {

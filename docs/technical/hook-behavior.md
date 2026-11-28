@@ -60,6 +60,8 @@ Hermes Agent remains a recognized event source without an automatic hook install
 
 ## Antigravity
 
+Historical content is read independently of Hook activity through the native JSONL importer and worker; see [Antigravity history](../usage/antigravity.md#历史对话). Hook events are not used to reconstruct missing conversation text.
+
 See [Google Antigravity setup and limits](../usage/antigravity.md) for the supported workflow, configuration path, lifecycle semantics, and recovery limitations.
 
 `agentHookConfigRuntime.ts` merges a named top-level definition using direct handler arrays for session/model/stop events and matcher groups for tool events. It preserves foreign definitions, rejects name conflicts, and retains a user-disabled definition. `agentHookInstaller.ts` embeds the running app's local socket path; only the Antigravity helper accepts this explicit external-reporting opt-in. Other agents retain the managed-terminal requirement.

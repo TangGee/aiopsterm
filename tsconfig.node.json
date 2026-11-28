@@ -14,6 +14,7 @@
     "src/shared/**/*.ts",
     "src/main/**/*.ts",
     "src/preload/**/*.ts",
+    "tests/antigravity-history-backend.test.ts",
     "tests/local-editor-files-backend.test.ts",
     "tests/files-cross-host-transfer-runtime.test.ts",
     "tests/files-resumable-transfer.test.ts",

@@ -78,6 +78,7 @@ type PendingWorkerRequest<T> = {
 const JSONL_CONTENT_WORKER_SOURCE = String.raw`
 'use strict'
 const { readFile, stat, writeFile } = require('node:fs/promises')
+const { basename, dirname, join } = require('node:path')
 const { isMainThread, parentPort, threadId } = require('node:worker_threads')
 
 const skippedJsonStringKeys = new Set([
@@ -360,7 +361,7 @@ const selectJsonlRecords = (request, lines, sourceRevision) => {
       const ordinal = total
       total += 1
       const recordId = jsonlRecordId(line.lineNumber, item.pointer)
-      const locationLabel = 'line ' + line.lineNumber + ' ' + item.pointer
+      const locationLabel = (line.origin ? line.origin + ' ' : '') + 'line ' + (line.originLineNumber || line.lineNumber) + ' ' + item.pointer
       const role = item.role || inferJsonRole(parsed, item.pointer, item.value)
       const inferredMessageType = jsonMessageType(parsed, toolNamesByCallId)
       const messageType = item.messageType === 'tool result' && inferredMessageType.startsWith('tool result:')
@@ -398,8 +399,45 @@ const selectJsonlRecords = (request, lines, sourceRevision) => {
   return { total, matchTotal, records, selectedRecord }
 }
 const executeRead = async (request) => {
-  const sourceRevision = await revisionForPath(request.path)
-  const { lines } = await readJsonlLines(request.path)
+  let sourceRevision = await revisionForPath(request.path)
+  let { lines } = await readJsonlLines(request.path)
+  if (request.source === 'antigravity') {
+    // Native transcripts are exported views, not the authoritative conversation DB.
+    request = { ...request, sessionEditable: false }
+    // A partially written trailing line must not become a fake conversation message.
+    lines = lines.filter((line) => line.parsed || line.lineNumber < lines.length)
+    if (basename(request.path) === 'transcript.jsonl') {
+      const fullPath = join(dirname(request.path), 'transcript_full.jsonl')
+      let fullLines = []
+      try {
+        sourceRevision += '|' + await revisionForPath(fullPath)
+        if (lines.some((line) => Array.isArray(line.parsed?.truncated_fields) && line.parsed.truncated_fields.length)) {
+          fullLines = (await readJsonlLines(fullPath)).lines.filter((line) => line.parsed)
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error
+        sourceRevision += '|full:missing'
+      }
+      const keyFor = (line) => Number.isInteger(line.parsed && line.parsed.step_index)
+        ? 'step:' + line.parsed.step_index : 'line:' + line.lineNumber
+      const fullByStep = new Map(fullLines.map((line) => [keyFor(line), line]))
+      lines = lines.map((line) => {
+        const record = line.parsed
+        if (!record || !Array.isArray(record.truncated_fields) || !record.truncated_fields.length) return line
+        const full = fullByStep.get(keyFor(line))
+        if (!full || full.parsed.type !== record.type || full.parsed.source !== record.source || full.parsed.created_at !== record.created_at) return line
+        if (full.parsed.status !== record.status || full.parsed.truncated_fields?.length) return line
+        if (Object.keys(record).some((key) => key !== 'truncated_fields' && full.parsed[key] === undefined)) return line
+        // Use the corresponding full step only; never splice another step's text into this one.
+        return { ...line, parsed: full.parsed, origin: 'transcript_full.jsonl', originLineNumber: full.lineNumber }
+      })
+    }
+    lines = lines.map((line) => {
+      if (!Array.isArray(line.parsed?.truncated_fields) || line.parsed.truncated_fields.length) return line
+      const { truncated_fields, ...parsed } = line.parsed
+      return { ...line, parsed }
+    })
+  }
   const selected = selectJsonlRecords(request, lines, sourceRevision)
   const diagnostics = { workerThreadId: threadId, workerIsMainThread: isMainThread }
   if (request.kind === 'record') {

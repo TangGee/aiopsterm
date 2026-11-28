@@ -3,7 +3,90 @@
   "id": "antigravity",
   "source": "antigravity",
   "displayName": "Antigravity",
-  "storage": { "kind": "events" },
-  "rules": [],
+  "storage": {
+    "kind": "jsonl",
+    "paths": [
+      "~/.gemini/antigravity/brain/*/.system_generated/logs/transcript*.jsonl",
+      "~/.gemini/antigravity-ide/brain/*/.system_generated/logs/transcript*.jsonl",
+      "~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript*.jsonl"
+    ]
+  },
+  "rules": [
+    {
+      "id": "user",
+      "match": {
+        "/source": [
+          "USER_EXPLICIT",
+          "USER"
+        ]
+      },
+      "role": "user",
+      "kind": "message",
+      "contentPointers": [
+        "/content"
+      ]
+    },
+    {
+      "id": "assistant",
+      "match": {
+        "/source": "MODEL"
+      },
+      "role": "assistant",
+      "kind": "message",
+      "contentPointers": [
+        "/content"
+      ]
+    },
+    {
+      "id": "system",
+      "match": {
+        "/source": "SYSTEM"
+      },
+      "role": "system",
+      "kind": "message",
+      "contentPointers": [
+        "/content"
+      ]
+    },
+    {
+      "id": "content",
+      "kind": "message",
+      "contentPointers": [
+        "/content"
+      ]
+    },
+    {
+      "id": "thinking",
+      "role": "assistant",
+      "kind": "reasoning",
+      "contentPointers": [
+        "/thinking"
+      ]
+    },
+    {
+      "id": "tools",
+      "role": "tool",
+      "kind": "tool call",
+      "contentPointers": [
+        "/tool_calls/*"
+      ]
+    },
+    {
+      "id": "error",
+      "role": "system",
+      "kind": "error",
+      "contentPointers": [
+        "/error"
+      ]
+    },
+    {
+      "id": "truncation",
+      "role": "system",
+      "kind": "source truncated",
+      "contentPointers": [
+        "/truncated_fields"
+      ]
+    }
+  ],
   "fallback": "raw-json"
 }

@@ -20,6 +20,7 @@
     "tests/**/*.ts"
   ],
   "exclude": [
+    "tests/antigravity-history-backend.test.ts",
     "tests/regression/**/*.test.ts",
     "tests/cline-agent-sidecar-runtime.test.ts",
     "tests/local-editor-files-backend.test.ts",

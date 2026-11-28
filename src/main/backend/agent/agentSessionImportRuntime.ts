@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'crypto'
 import { existsSync, statSync, type Dirent } from 'fs'
-import { copyFile, mkdir, readFile, readdir, rm, stat } from 'fs/promises'
+import { copyFile, mkdir, open, readFile, readdir, rm, stat } from 'fs/promises'
 import { dirname, join, resolve } from 'path'
 import { tmpdir } from 'os'
 import { openSqliteDatabase, type SqliteDatabase } from '@shared/databaseSqliteRuntime'
@@ -11,6 +11,7 @@ import type {
   ManagedAiSessionTimelineEvent
 } from '@shared/contracts/managedAiSessions'
 import type { AgentSessionParserDefinition } from '@shared/contracts/agentSessionParsers'
+import { antigravityHistoryRoots, antigravityTranscriptPaths } from './antigravityHistoryPaths'
 import {
   canonicalCwdFor,
   cleanOptionalText,
@@ -424,9 +425,12 @@ const realCodexUserMessage = (value: unknown) => {
 }
 
 const readJsonLines = async (path: string, maxBytes = maxJsonlReadBytes) => {
+  let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
-    const raw = await readFile(path)
-    const text = raw.subarray(0, maxBytes).toString('utf8')
+    handle = await open(path, 'r')
+    const buffer = Buffer.alloc(Math.min((await handle.stat()).size, maxBytes))
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    const text = buffer.subarray(0, bytesRead).toString('utf8')
     return text
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -435,6 +439,8 @@ const readJsonLines = async (path: string, maxBytes = maxJsonlReadBytes) => {
       .filter(Boolean) as Record<string, unknown>[]
   } catch {
     return []
+  } finally {
+    await handle?.close()
   }
 }
 
@@ -842,6 +848,48 @@ const importOpenCodeSessions = async (config: AgentSessionImportRuntimeConfig) =
   }
 }
 
+const importAntigravitySessions = async (config: AgentSessionImportRuntimeConfig) => {
+  const candidates: CandidateBase[] = []
+  for (const root of antigravityHistoryRoots(config.getHomeDir())) {
+    const entries = await readdir(join(root.path, 'brain'), { withFileTypes: true }).catch(() => [])
+    const cacheText = root.cli ? await readFile(join(root.path, 'cache', 'last_conversations.json'), 'utf-8').catch(() => '') : ''
+    const workspaces = safeReadJson(cacheText) || {}
+    for (const entry of entries.filter((item) => item.isDirectory())) {
+      const paths = antigravityTranscriptPaths(root.path, entry.name)
+      const files = await Promise.all(paths.map(async (path) => ({ path, info: await stat(path).catch(() => null) })))
+      const available = files.filter((file) => file.info?.isFile())
+      if (!available.length) continue
+      const modifiedAt = Math.max(...available.map((file) => file.info!.mtimeMs))
+      let candidate: CandidateBase | null = null
+      for (const selected of available) {
+        candidate = await parseCachedJsonl(config.jsonlParseCache, 'antigravity', {
+          path: selected.path,
+          mtimeMs: selected.info!.mtimeMs,
+          size: selected.info!.size
+        }, async (path) => {
+          const records = await readJsonLines(path)
+          if (!records.some((record) => typeof record.type === 'string' && (
+            Number.isInteger(record.step_index) || (record.type === 'USER_INPUT' && record.source === 'USER_EXPLICIT')
+          ))) return null
+          const firstUser = records.find((record) => record.type === 'USER_INPUT' && typeof record.content === 'string')
+          const title = cleanOptionalText(firstUser?.content)?.replace(/<\/?USER_REQUEST>/g, '').trim()
+          return {
+            source: 'antigravity', sessionId: entry.name, transcriptPath: path, modifiedAt,
+            title, summary: title, restorable: root.cli,
+            ...(root.cli ? { launchCommand: 'agy' } : {})
+          }
+        })
+        if (candidate) break
+      }
+      if (candidate) {
+        const cwd = Object.entries(workspaces).find(([, id]) => id === entry.name)?.[0]
+        candidates.push({ ...candidate, modifiedAt, ...(cwd ? { cwd } : {}) })
+      }
+    }
+  }
+  return candidates.sort((first, second) => second.modifiedAt - first.modifiedAt)
+}
+
 export const createAgentSessionImportRuntime = (config: Partial<AgentSessionImportRuntimeConfig> = {}): AgentSessionImportRuntime => {
   let jsonlParseCache = new Map<string, JsonlParseCacheEntry>()
   const defaultConfig: AgentSessionImportRuntimeConfig = {
@@ -881,6 +929,7 @@ export const createAgentSessionImportRuntime = (config: Partial<AgentSessionImpo
         importCodexSessions(runtimeConfig),
         importClaudeSessions(runtimeConfig),
         importOpenCodeSessions(runtimeConfig),
+        importAntigravitySessions(runtimeConfig),
         importParserConfiguredSessions(runtimeConfig)
       ])
       const seen = new Set<string>()

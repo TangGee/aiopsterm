@@ -4,7 +4,7 @@ For the task-oriented workflow, including project-file review and notification s
 
 The `AI 会话` module is the left-side index for managed coding-agent sessions. It keeps row double-click focused on the existing terminal behavior: locate the owning terminal when it is open, or restore a restorable idle/history session by writing its resume command into a local terminal.
 
-Google Antigravity App, IDE and CLI can report live session activity through the installer. See [Antigravity setup and current limits](antigravity.md); native desktop conversation control and offline history import are not included.
+Google Antigravity App, IDE and CLI support local JSONL history import, read-only conversation browsing and live activity through the Hook installer. See [Antigravity setup and history limits](antigravity.md); native desktop conversation control is not included.
 
 Local history import scans supported agent stores without a fixed recent-session cap, so older projects and child conversations remain available after refresh instead of being hidden behind a global count limit.
 
