@@ -1,0 +1,32 @@
+# 0.1.5 发布说明
+
+本版基于 0.1.4，当前处于发布候选验证阶段，尚未正式发布。正式包须完成下述构建、测试和平台签名检查；此前标为 0.1.4 的开发测试包不是本版发布包。
+
+## 主要变化
+
+- IM 内嵌 AI 控制：通过 `/ai` 查找已有内嵌 AI，或先绑定工作终端再 `/ai new` 创建。`/switch t`、`/switch c` 同时切换输入和输出；IM 接入关系与 AI 原本的工作终端绑定关系分别管理。`/bind ali` 可按主机名称选择已打开的首个匹配终端，`/new ali` 可按主机名称新建。操作与失效处理见 [IM 网关](im-gateway.md)。
+- SSH 认证：`/sessions` 展示连接中、待认证的 SSH tab。已授权用户可在机器人私聊中通过 `/auth` 完成目标主机、跳板机密码及验证码输入；一次性编号与当前绑定对应，不把凭据写入 AI 或 shell。聊天平台可能保留消息历史，使用限制见 [SSH 认证](im-gateway.md#通过私聊完成-ssh-认证)。
+- 百度如流：终端选择卡片每页最多 8 项，选中后确认；输出卡主动更新原卡并扩大正文展示范围。修复私聊回复目标、渲染响应解析，新增 API 域名配置、连接与收发诊断。飞书输出容量同时考虑完整请求编码。平台配置与客户端刷新差异见 [平台配置](im-platforms.md)。
+- Google Antigravity：支持原生 Hook 活动接入，并从默认目录导入、搜索和分页查看原生 JSONL 历史；匹配的完整 transcript 可补充被截断内容。历史为只读，缺失文件和旧版本记录不能凭空恢复，恢复会话能力取决于原客户端。详见 [Antigravity 会话接入](antigravity.md)。
+- AI 会话恢复：修复已结束或待恢复会话的处理，恢复原对话而非仅聚焦旧 shell；补充终端滚动与备用屏历史回归。
+
+## 使用与升级
+
+IM 网关默认关闭，桌面应用和目标终端须保持运行。升级前妥善结束或保存当前终端任务，退出旧应用后启动新包；单实例唤起旧进程不代表已完成升级。已有配置继续沿用，更新后核对平台、授权名单和连接状态。
+
+如流电脑端原卡刷新已有用户确认，手机端可能延迟；按钮回调投递、真实 SSH 认证和 Antigravity 原客户端联调仍需在具体环境确认。自动化协议与文件样例测试不等同于真实账号联调。
+
+## 发布验收
+
+各平台必须使用同一已提交源码，并保留安装包 SHA-256、编译来源与测试记录。Linux 保持 Ubuntu 20.04 原生模块基线；Windows 正式包须通过 Authenticode 签名和可信时间戳校验；macOS 正式包须完成 Developer ID 签名、公证、票据及 Gatekeeper 检查。流程见 [构建与本地签名](local-release-signing.md)和 [安装包验证](package-verification.md)。
+
+受影响用例与验收范围：
+
+| 范围 | 用例 | 核查重点 |
+| --- | --- | --- |
+| IM 绑定与输入输出 | `tests/im-gateway-*.test.ts`、`tests/ai-terminal-control.test.ts` | 两侧切换、主机匹配、未绑定与失效目标、权限隔离、原卡更新、超时和错误诊断 |
+| SSH 认证 | `tests/im-gateway-auth-backend.test.ts`、`tests/main-terminal-ssh-auth-backend.test.ts` | 密码与多项验证码、私聊限制、重复和过期提交、取消及桌面竞态、不泄露提交值 |
+| Antigravity 与会话恢复 | `tests/antigravity-history-backend.test.ts`、`tests/agent-session-*.test.ts`、`tests/agent-hook-*.test.ts`、`tests/ai-sessions-panel-*.test.ts` | 默认目录、完整内容合并、截断或半行、分页搜索、只读、缺失文件、Hook 安装与会话恢复 |
+| 安装包 | `tests/package-config.test.ts`、`tests/regression/release-gate.test.ts`、`tests/regression/local-signing.test.ts`、`tests/packaged-e2e/` | 包边界、来源与哈希、真实终端和截图、安装包启动及签名后回归 |
+
+候选版的实际测试、安装包与发布状态在验收完成后同步，不以旧版测试结果替代本版验证。

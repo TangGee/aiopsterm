@@ -34,6 +34,7 @@ Detailed reference:
 - [Knowledge Base](knowledge-base.md)
 - [MCP Servers](mcp-servers.md)
 - [Package Verification](package-verification.md)
+- [0.1.5 发布说明](release-0.1.5.md)
 - [0.1.4 发布说明](release-0.1.4.md)
 - [CI Build And Local Release Signing](local-release-signing.md)
 - [Product Sessions And Agents Mode](product-sessions.md)

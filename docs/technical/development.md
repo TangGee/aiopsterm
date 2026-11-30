@@ -379,6 +379,8 @@ The packaged E2E launches the unpacked packaged app with an isolated user-data d
 
 ## Current Local Linux Test Package
 
+Version `0.1.5` is the current release candidate. Its changes, limitations, and required acceptance are maintained in [0.1.5 Release Notes](../usage/release-0.1.5.md). It has not been published; the verified stable release below remains `0.1.4` until the new release passes its own gates.
+
 Version `0.1.4` was [published on 2026-11-19](https://github.com/TangGee/aiopsterm/releases/tag/v0.1.4), built from clean revision `2003b6cfb7b79f58c1fbc17b58453599b14f9ef2`. [Installer workflow 44284862734](https://github.com/TangGee/aiopsterm/actions/runs/44284862734) passed on Linux, Windows and macOS. User-visible changes and release limits are maintained in [0.1.4 Release Notes](../usage/release-0.1.4.md). All 13 GitHub assets match their local SHA-256 digests. All five installers and the two release checksum/provenance records on the China mirror passed full-object hash and CDN response checks.
 
 - Delivery directory on the maintainer workstation: `/home/tlinux/Downloads/aiopsterm-v0.1.4-2003b6cf/`.

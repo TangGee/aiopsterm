@@ -9187,6 +9187,7 @@ describe('AppShell', () => {
     const xterm = mockXtermInstances.at(-1)!
     xterm.cols = 100
     xterm.rows = 30
+    xterm.write('alpha\nbeta\ngamma')
     xterm.buffer.active = {
       ...xterm.buffer.active,
       length: 3,
