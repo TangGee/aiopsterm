@@ -18,6 +18,8 @@ Hook commands run that helper with aiopsterm's packaged JavaScript runtime, not 
 
 On Windows, command-based hooks use the staged PowerShell launcher with UTF-8 explicitly selected for both stdin and native-process output. Windows PowerShell 5.1 otherwise decodes and re-encodes hook JSON through legacy console/ASCII encodings, which can corrupt non-ASCII messages and invalidate the JSON. The shared launcher covers every command-based agent and event; plugin-based integrations pass UTF-8 JSON directly to the helper.
 
+Command-generation tests inspect the native launcher format: decode PowerShell `-EncodedCommand` as UTF-16LE before asserting source and event arguments on Windows, and inspect shell arguments on POSIX hosts. Keep the event schema, timeout, ownership and idempotency assertions on both platforms.
+
 ## Codex Event Timing
 
 Opening Codex with `codex resume` restores the TUI and selected conversation, but it does not reliably produce an aiopsterm notification by itself. The installed Codex hooks are event-driven. Notifications are expected after Codex emits hook events such as `UserPromptSubmit`, `PreToolUse`, or `Stop`, which normally requires the user to submit at least one message in the resumed session.

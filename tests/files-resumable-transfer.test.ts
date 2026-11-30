@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat, utimes, symlink, readlink, chmod } from 'fs/promises'
 import { randomUUID } from 'crypto'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { join, posix, relative, sep } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TransferEndpoint } from '../src/main/backend/files/filesTransferEndpoint'
 import type { FileTransferTaskEvent } from '../src/shared/contracts/files'
@@ -26,12 +26,29 @@ let destination: string
 let endpoint: TransferEndpoint
 let events: FileTransferTaskEvent[]
 const options = { kind: 'remote' as const, sessionId: 'host' }
+const remotePath = (path: string) => posix.join('/', relative(root, path).split(sep).join('/'))
+const createRemoteEndpoint = (): TransferEndpoint => {
+  const local = localTransferEndpoint()
+  const path = (name: string) => join(root, ...name.split('/'))
+  return {
+    stat: name => local.stat(path(name)),
+    list: name => local.list(path(name)),
+    join: posix.join, parent: posix.dirname,
+    mkdir: name => local.mkdir(path(name)),
+    open: (name, flags) => local.open(path(name), flags),
+    rename: (from, to) => local.rename(path(from), path(to)),
+    chmod: (name, mode) => local.chmod(path(name), mode),
+    unlink: name => local.unlink(path(name)),
+    readlink: name => local.readlink(path(name)),
+    symlink: (value, name) => local.symlink(value, path(name))
+  }
+}
 const task = () => listResumableFileTransfers()[0]
 const waitFinished = async () => {
   await vi.waitFor(() => expect(task().status).not.toBe('running'))
   return task()
 }
-const upload = () => submitResumableFileTransfer({ kind: 'upload-file', localPath: source, remoteDirectory: destination }, options)
+const upload = () => submitResumableFileTransfer({ kind: 'upload-file', localPath: source, remoteDirectory: remotePath(destination) }, options)
 const pauseAfterFirstWrite = (action: 'pause' | 'cancel' = 'pause') => {
   const original = endpoint.open
   let paused = false
@@ -60,9 +77,9 @@ beforeEach(async () => {
   await mkdir(destination)
   await writeFile(source, Buffer.alloc(700_003, 73))
   network.changed = false
-  endpoint = localTransferEndpoint()
+  endpoint = createRemoteEndpoint()
   network.endpoints.set('host', endpoint)
-  network.endpoints.set('source-host', localTransferEndpoint())
+  network.endpoints.set('source-host', createRemoteEndpoint())
   events = []
   resetFileTransferRuntimeForTests()
   setFileTransferTaskEventSender(event => events.push(event))
@@ -154,7 +171,7 @@ describe('resumable file transfers', () => {
       }
       return original(path, flags)
     }
-    expect(await submitResumableFileTransfer({ kind: 'upload-directory', localPath: directory, remoteDirectory: destination }, options)).toMatchObject({ ok: false })
+    expect(await submitResumableFileTransfer({ kind: 'upload-directory', localPath: directory, remoteDirectory: remotePath(destination) }, options)).toMatchObject({ ok: false })
     await controlResumableFileTransfer({ id: task().id, action: 'resume' })
     expect(await waitFinished()).toMatchObject({ status: 'success', finishedFiles: 2, totalFiles: 2 })
     expect(opened.filter(path => path.includes('/a.aiopsterm-'))).toHaveLength(1)
@@ -164,8 +181,8 @@ describe('resumable file transfers', () => {
   it.each(['download-file', 'copy-remote'] as const)('uses the same verified engine for %s', async kind => {
     const targetPath = join(destination, 'result.bin')
     const result = await submitResumableFileTransfer(kind === 'download-file'
-      ? { kind, remotePath: source, localPath: targetPath }
-      : { kind, remotePath: source, targetPath, sourceOptions: { kind: 'remote', sessionId: 'source-host' } }, options)
+      ? { kind, remotePath: remotePath(source), localPath: targetPath }
+      : { kind, remotePath: remotePath(source), targetPath: remotePath(targetPath), sourceOptions: { kind: 'remote', sessionId: 'source-host' } }, options)
     expect(result).toMatchObject({ ok: true, data: { status: 'success' } })
     expect(await readFile(targetPath)).toEqual(await readFile(source))
   })
@@ -241,9 +258,9 @@ describe('resumable file transfers', () => {
     await mkdir(folder)
     await writeFile(join(folder, 'empty'), '')
     await symlink('../missing', join(folder, 'link'))
-    expect(await submitResumableFileTransfer({ kind: 'upload-directory', localPath: folder, remoteDirectory: destination }, options)).toMatchObject({ ok: true, data: { files: 2 } })
+    expect(await submitResumableFileTransfer({ kind: 'upload-directory', localPath: folder, remoteDirectory: remotePath(destination) }, options)).toMatchObject({ ok: true, data: { files: 2 } })
     expect(await readFile(join(destination, 'folder', 'empty'), 'utf8')).toBe('')
-    expect(await readlink(join(destination, 'folder', 'link'))).toBe('../missing')
+    expect(await readlink(join(destination, 'folder', 'link'))).toBe(join('..', 'missing'))
   })
   it('recovers a rename committed before its completion checkpoint was saved', async () => {
     const rename = endpoint.rename
@@ -261,9 +278,11 @@ describe('resumable file transfers', () => {
   it('preserves existing destination permissions when replacing a file', async () => {
     await writeFile(join(destination, 'source.bin'), 'old')
     await chmod(join(destination, 'source.bin'), 0o640)
-    await chmod(source, 0o755)
+    const targetMode = (await stat(join(destination, 'source.bin'))).mode & 0o777
+    await chmod(source, 0o444)
+    expect((await stat(source)).mode & 0o777).not.toBe(targetMode)
     expect(await upload()).toMatchObject({ ok: true })
-    expect((await stat(join(destination, 'source.bin'))).mode & 0o777).toBe(0o640)
+    expect((await stat(join(destination, 'source.bin'))).mode & 0o777).toBe(targetMode)
   })
   it('cancels an active transfer between chunks without committing a partial destination', async () => {
     const positions = pauseAfterFirstWrite('cancel')
@@ -295,7 +314,7 @@ describe('resumable file transfers', () => {
     expect(() => listResumableFileTransfers()).toThrow('传输记录读取失败')
   })
   it('rejects empty paths before accessing the filesystem', async () => {
-    expect(await submitResumableFileTransfer({ kind: 'upload-path', localPath: '', remoteDirectory: destination }, options)).toMatchObject({ ok: false, errorCode: 'invalid_path' })
+    expect(await submitResumableFileTransfer({ kind: 'upload-path', localPath: '', remoteDirectory: remotePath(destination) }, options)).toMatchObject({ ok: false, errorCode: 'invalid_path' })
     expect(listResumableFileTransfers()).toEqual([])
   })
 })

@@ -90,7 +90,8 @@ describe('cross host SFTP transfers', () => {
     expect(result).toMatchObject({ ok: true, data: { files: 2, itemKind: 'directory' } })
     expect(await readFile(target.path('/incoming/release/nested/file.txt'), 'utf8')).toBe('release payload')
     expect(await readdir(target.path('/incoming/release/empty'))).toEqual([])
-    expect(await readlink(target.path('/incoming/release/link.txt'))).toBe('nested/file.txt')
+    expect((await lstat(target.path('/incoming/release/link.txt'))).isSymbolicLink()).toBe(true)
+    expect(await readlink(target.path('/incoming/release/link.txt'))).toBe(join('nested', 'file.txt'))
   })
 
   it('protects existing targets and only replaces them when overwrite is explicit', async () => {

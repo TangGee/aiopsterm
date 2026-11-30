@@ -54,11 +54,25 @@ describe('agentHookConfigRuntime', () => {
     expect(installed.hooks).toBeUndefined()
     expect(installed['user-linter']).toEqual(userHooks['user-linter'])
     expect(Object.keys(block).sort()).toEqual(['PostInvocation', 'PostToolUse', 'PreInvocation', 'PreToolUse', 'SessionStart', 'Stop'])
+    const expectEventCommand = (command: unknown, event: string) => {
+      expect(typeof command).toBe('string')
+      if (process.platform === 'win32') {
+        expect(command).toMatch(/^powershell\.exe .* -EncodedCommand [A-Za-z0-9+/=]+$/)
+        const script = Buffer.from((command as string).split(' -EncodedCommand ')[1], 'base64').toString('utf16le')
+        expect(script).toContain("-Source 'antigravity'")
+        expect(script).toContain(`-Event '${event}'`)
+      } else {
+        expect(command).toContain("--source 'antigravity'")
+        expect(command).toContain(`--event '${event}'`)
+      }
+    }
     for (const event of ['SessionStart', 'PreInvocation', 'PostInvocation', 'Stop']) {
-      expect(block[event]).toEqual([{ type: 'command', timeout: 5, command: expect.stringContaining(`--event '${event}'`) }])
+      expect(block[event]).toEqual([{ type: 'command', timeout: 5, command: expect.any(String) }])
+      expectEventCommand(block[event][0].command, event)
     }
     for (const event of ['PreToolUse', 'PostToolUse']) {
-      expect(block[event]).toEqual([{ matcher: '*', hooks: [{ type: 'command', timeout: 5, command: expect.stringContaining(`--event '${event}'`) }] }])
+      expect(block[event]).toEqual([{ matcher: '*', hooks: [{ type: 'command', timeout: 5, command: expect.any(String) }] }])
+      expectEventCommand((block[event][0].hooks as Array<Record<string, unknown>>)[0].command, event)
     }
     expect(runtime.mergeAgentHookJson(installed, agent, '/opt/hooks/aiopsterm-agent-hook.js', true).config).toEqual(installed)
     block.Stop.push({ type: 'command', command: 'user-stop' })
