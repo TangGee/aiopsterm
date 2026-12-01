@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
+import type { TerminalCreateOptions } from '../src/shared/contracts/terminalSessions'
 
 vi.mock('electron', async () => {
   const { tmpdir } = await import('node:os')
@@ -10,7 +11,7 @@ const localModule = '../src/main/backend/terminal/localTerminal'
 const mainModule = '../src/main/terminalRuntime'
 afterEach(async () => (await import(localModule)).configureLocalTerminalBackendRuntime())
 
-const harness = async () => {
+const harness = async (platform: NodeJS.Platform = process.platform) => {
   const { createMainTerminalRuntime } = await import(mainModule)
   const { configureLocalTerminalBackendRuntime } = await import(localModule)
   let exit: (event: { exitCode: number }) => void = () => undefined
@@ -19,14 +20,14 @@ const harness = async () => {
     onExit: (listener: typeof exit) => { exit = listener }
   }
   configureLocalTerminalBackendRuntime({
-    getDefaultShell: () => '/bin/sh', getDefaultCwd: () => '/', getEnv: () => ({}),
+    getPlatform: () => platform, getDefaultShell: () => '/bin/sh', getDefaultCwd: () => '/', getEnv: () => ({}),
     loadPty: () => ({ spawn: () => process })
   })
   const send = vi.fn()
   const owner = { webContents: { send } } as unknown as BrowserWindow
   const runtime = createMainTerminalRuntime({ focusWindow: () => owner })
-  const open = (id: string) => {
-    const created = runtime.createLocalTerminal(owner, id, {})
+  const open = (id: string, options: TerminalCreateOptions = {}) => {
+    const created = runtime.createLocalTerminal(owner, id, options)
     runtime.sessions.set(id, { id, kind: 'local', process: created.session, shell: created.shell, cwd: created.cwd, window: owner })
     send.mockClear()
     return created.session
@@ -52,6 +53,23 @@ describe('terminal process cleanup during application shutdown', () => {
       await vi.waitFor(() => expect(send).toHaveBeenCalledWith('terminal:data', expect.objectContaining({ data: 'later output' })))
       expect(receive).toHaveBeenCalledOnce()
     } finally { unsubscribe(); unsubscribeThrowing(); runtime.killAllSessions() }
+  })
+
+  it('carries one history-preservation marker through coalescing without changing PTY bytes', async () => {
+    const { runtime, open, process, send } = await harness('win32')
+    try {
+      open('restored', { restoreFromRecovery: true })
+      const emit = process.onData.mock.calls[0][0]
+      emit('\x1b[')
+      emit('2J\x1b[Hnew shell')
+      await vi.waitFor(() => expect(send).toHaveBeenCalledWith('terminal:data', expect.objectContaining({
+        id: 'restored', data: '\x1b[2J\x1b[Hnew shell', preserveHistory: true
+      })))
+      send.mockClear()
+      emit('next frame')
+      await vi.waitFor(() => expect(send).toHaveBeenCalledWith('terminal:data', expect.objectContaining({ data: 'next frame' })))
+      expect(send.mock.calls.find(([channel]) => channel === 'terminal:data')?.[1]).not.toHaveProperty('preserveHistory')
+    } finally { runtime.killAllSessions() }
   })
 
   it('kills owned processes without telling the renderer that the user closed recoverable tabs', async () => {

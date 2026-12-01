@@ -18,7 +18,7 @@ No tmux or remote service installation is needed. SSH directory recovery support
 
 ## What returns
 
-A renderer reload reuses a session when its Main-owned process still exists. A full application restart opens new shells using saved directories. An actual SSH disconnect also opens a new remote shell; running tasks, temporary environment variables and unsaved full-screen editor state are not recreated.
+A renderer reload reuses a session when its Main-owned process still exists. A full application restart opens new shells using saved directories. On Windows, restored text stays in scrollback above the new PowerShell startup screen even if the restored window changes size. An actual SSH disconnect also opens a new remote shell; running tasks, temporary environment variables and unsaved full-screen editor state are not recreated.
 
 Recovery stores up to 32 terminal tabs and 1000 normal-buffer lines per tab, capped at 128 Ki characters per tab. Historical colors and alternate-screen contents are not restored from disk. Output already visible in a tab stays intact during an SSH reconnect. Checkpoints are updated every five seconds and after metadata changes; a crash or reload can lose the newest output since the checkpoint.
 

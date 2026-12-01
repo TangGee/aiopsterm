@@ -1384,7 +1384,7 @@ export class ThreadedTerminalHost {
     callback?.()
   }
 
-  writeBackendData(sessionId: string, data: string) {
+  writeBackendData(sessionId: string, data: string, preserveHistory = false) {
     const normalizedSessionId = sessionId.trim()
     if (this.disposed || !data || !normalizedSessionId) return false
     this.setSessionId(normalizedSessionId)
@@ -1394,6 +1394,7 @@ export class ThreadedTerminalHost {
       type: 'data',
       terminalId: this.terminalId,
       sessionId: normalizedSessionId,
+      ...(preserveHistory ? { preserveHistory: true } : {}),
       data
     })
     return true

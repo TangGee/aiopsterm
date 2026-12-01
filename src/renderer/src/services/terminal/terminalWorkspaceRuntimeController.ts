@@ -832,7 +832,7 @@ export const useTerminalWorkspaceContainerRuntime = () => {
         }
       }
       const appendStartedAt = nowMs()
-      const handledLive = writeLiveTerminalData(threaded.panel.id, threaded.sessionId, event.data)
+      const handledLive = writeLiveTerminalData(threaded.panel.id, threaded.sessionId, event.data, event.preserveHistory)
       const appendMs = nowMs() - appendStartedAt
       if (handledLive) {
         appendTerminalHistoryBatched(threaded.sessionId, event.data, {
@@ -861,7 +861,12 @@ export const useTerminalWorkspaceContainerRuntime = () => {
       })
       return
     }
-    queueTerminalIngressData(event.id, event.data, zmodemMs)
+    const panel = event.preserveHistory ? workspace.panels.find((item) => item.sessionId === event.id) : undefined
+    const view = panel ? terminalViews.get(panel.id) : undefined
+    const data = view && event.preserveHistory
+      ? '\r\n'.repeat(view.terminal.rows) + '\x1b[H' + event.data
+      : event.data
+    queueTerminalIngressData(event.id, data, zmodemMs)
   }
 
   const flushAllTerminalIngressBatches = () => {

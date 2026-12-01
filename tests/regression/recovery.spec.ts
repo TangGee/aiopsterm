@@ -48,6 +48,7 @@ test('native terminal history and process ownership survive reload and restart o
   await desktop.page.reload()
   await expect.poll(async () => (await connected())[0]?.sessionId).toBe(initial.sessionId)
   expect((await connected())[0].processId).toBe(initial.processId)
+  await expect.poll(() => desktop.replay()).toContain('REGRESSION_READY')
   await desktop.app.evaluate(({ app }) => {
     let ready = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -68,6 +69,7 @@ test('native terminal history and process ownership survive reload and restart o
   await desktop.page.keyboard.type('echo REGRESSION_RESTORED_INPUT')
   await desktop.page.keyboard.press('Enter')
   await expect.poll(() => desktop.replay()).toMatch(/[\r\n]REGRESSION_RESTORED_INPUT[\r\n]/)
+  expect(await desktop.replay()).toContain('REGRESSION_READY')
   await desktop.page.keyboard.type('exit')
   await desktop.page.keyboard.press('Enter')
   await expect.poll(async () => (await desktop.api('loadTerminalRecovery')).snapshot?.tabs[0]?.resume).toBe(false)

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test as base, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, mkdir, rm, writeFile, chmod } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile, chmod, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { isolatedEnvironment } from './environment'
@@ -119,6 +119,13 @@ export const test = base.extend<{ desktop: Desktop }>({
     } finally {
       if (desktop.app) {
         if (info.status !== info.expectedStatus) {
+          for (const [name, path] of [
+            ['runtime-log', join(root, 'state', 'logs', 'aiopsterm-runtime.log')],
+            ['terminal-recovery', join(root, 'state', 'terminal-recovery.json')]
+          ]) {
+            const body = await readFile(path).catch(() => undefined)
+            if (body) await info.attach(name, { body, contentType: 'text/plain' })
+          }
           await info.attach('desktop', { body: await desktop.page.screenshot().catch(() => Buffer.alloc(0)), contentType: 'image/png' })
           await info.attach('renderer-errors', { body: JSON.stringify(desktop.errors), contentType: 'application/json' })
         }

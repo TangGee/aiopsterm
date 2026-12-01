@@ -230,6 +230,35 @@ describe('threadedTerminalCoreWorker', () => {
     expect(shown.dirtyRows).toEqual(expect.arrayContaining([1, 4]))
   })
 
+  it.each([{ initialRows: 5, rows: 5 }, { initialRows: 38, rows: 47 }, { initialRows: 47, rows: 38 }])(
+    'preserves restored history when the parser grows from $initialRows to $rows rows before ConPTY output',
+    async ({ initialRows, rows }) => {
+      const options = { ...createOptions(), cols: 100, rows: initialRows }
+      options.settings.windowsPty = { backend: 'conpty', buildNumber: 19045 }
+      const terminalId = options.terminalId
+      const history = Array.from({ length: 9 }, (_, index) => `RESTORED_ROW_${index}`).join('\r\n') + '\r\n'
+      send({ type: 'create', options, initialData: history })
+      await waitFor(() => messages.some((message) => message.type === 'created'))
+      send({ type: 'resize', terminalId, cols: 100, rows })
+      send({ type: 'data', terminalId, sessionId: 'new-shell', preserveHistory: true, data: '\x1b[' })
+      send({ type: 'data', terminalId, sessionId: 'new-shell', data: '2J\x1b[m\x1b[HWindows PowerShell\r\n\x1b[3;1HPS > ' })
+      const read = async (requestId: string) => {
+        send({ type: 'read-screen', terminalId, requestId, tailLines: 1000 })
+        return await waitFor(() => messages.find((message): message is Extract<ThreadedTerminalCoreResponse, { type: 'read-screen-result' }> => message.type === 'read-screen-result' && message.requestId === requestId))
+      }
+      const restored = await read('restored')
+      for (let index = 0; index < 9; index++) expect(restored.text).toContain(`RESTORED_ROW_${index}`)
+      const screen = await waitFor(() => { const value = latestScreen(messages); return value?.lines.some((line) => line.text.includes('PS >')) ? value : undefined })
+      expect(screen.lines.find((line) => line.y === 0)?.text.trim()).toBe('Windows PowerShell')
+      expect(screen.cursorY).toBe(2)
+      expect(screen.cursorX).toBe(5)
+      send({ type: 'data', terminalId, sessionId: 'new-shell', data: 'echo after' })
+      expect((await read('continued')).text).toContain('PS > echo after')
+      send({ type: 'data', terminalId, sessionId: 'new-shell', data: '\x1b[3J\x1b[2J\x1b[H' })
+      expect((await read('cleared')).text).not.toContain('RESTORED_ROW_')
+    }
+  )
+
   it('checkpoints only normal history while an alternate-screen program is visible', async () => {
     await createTerminal()
     const terminalId = createOptions().terminalId

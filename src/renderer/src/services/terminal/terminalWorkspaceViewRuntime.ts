@@ -1174,7 +1174,7 @@ export const createTerminalWorkspaceViewRuntime = ({
     return panel ? syncTerminalView(panel, { suppressInputReplies: true }) : false
   }
 
-  const writeLiveTerminalData = (panelId: string, sessionId: string, data: string) => {
+  const writeLiveTerminalData = (panelId: string, sessionId: string, data: string, preserveHistory = false) => {
     if (!data || !sessionId) return false
     const panel = workspace.panels.find((item) => item.id === panelId)
     if (!panel || !isTerminalWorkspacePanel(panel)) return false
@@ -1184,7 +1184,7 @@ export const createTerminalWorkspaceViewRuntime = ({
     const visible = isTerminalPanelRenderable(panel.id)
     view.terminal.setSessionId(sessionId)
     view.terminal.setVisibility(visible, terminalPriorityForPanel(panel.id))
-    return view.terminal.writeBackendData(sessionId, data)
+    return view.terminal.writeBackendData(sessionId, data, preserveHistory)
   }
 
   const terminalOutputMirrorText = (panel: TerminalPanel) => {

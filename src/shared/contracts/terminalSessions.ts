@@ -75,6 +75,7 @@ export type TerminalDataEvent = {
   id: string
   data: string
   raw?: Uint8Array
+  preserveHistory?: boolean
 }
 
 export type TerminalBinaryWriteResult = AiopsMutationResult<{

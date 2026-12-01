@@ -90,6 +90,7 @@ type CoreTerminalRecord = {
     data: string
     bytes: number
     sessionId?: string
+    preserveHistory?: boolean
   }>
   pendingBytes: number
   contentEpoch: number
@@ -1015,12 +1016,13 @@ const applyKeywordHighlight = (record: CoreTerminalRecord, config: ThreadedTermi
   scheduleSnapshot(record, true, 'settings')
 }
 
-const enqueueChunk = (record: CoreTerminalRecord, chunk: string, sessionId?: string) => {
+const enqueueChunk = (record: CoreTerminalRecord, chunk: string, sessionId?: string, preserveHistory = false) => {
   const bytes = textByteLength(chunk)
   record.pendingChunks.push({
     data: chunk,
     bytes,
-    sessionId: sessionId || undefined
+    sessionId: sessionId || undefined,
+    preserveHistory
   })
   record.pendingBytes += bytes
 }
@@ -1029,9 +1031,10 @@ const takeBatch = (record: CoreTerminalRecord) => {
   const chunks: string[] = []
   let bytes = 0
   const sessionId = record.pendingChunks[0]?.sessionId
+  const preserveHistory = record.pendingChunks[0]?.preserveHistory
   while (record.pendingChunks.length) {
     const chunk = record.pendingChunks[0]
-    if (chunk.sessionId !== sessionId) break
+    if (chunk.sessionId !== sessionId || (chunks.length && chunk.preserveHistory)) break
     if (chunks.length && bytes + chunk.bytes > defaultBatchBytes) break
     chunks.push(chunk.data)
     bytes += chunk.bytes
@@ -1039,7 +1042,7 @@ const takeBatch = (record: CoreTerminalRecord) => {
     record.pendingBytes = Math.max(0, record.pendingBytes - chunk.bytes)
     if (bytes >= defaultBatchBytes) break
   }
-  return { data: chunks.join(''), bytes, sessionId }
+  return { data: chunks.join(''), bytes, sessionId, preserveHistory }
 }
 
 const scheduleFlush = (record: CoreTerminalRecord) => {
@@ -1064,7 +1067,10 @@ const flushRecord = (record: CoreTerminalRecord) => {
     return
   }
   const flushStartedAt = nowMs()
-  const { data, bytes, sessionId } = takeBatch(record)
+  const { data, bytes, sessionId, preserveHistory } = takeBatch(record)
+  // The parser owns viewport geometry. The PTY may still have the old size
+  // while the restored window is growing, so its row count is insufficient.
+  const displayData = preserveHistory ? '\r\n'.repeat(record.terminal.rows) + '\x1b[H' + data : data
   const beforeBuffer = record.terminal.buffer.active
   const beforeCursorAbsoluteY = absoluteCursorRow(beforeBuffer)
   const beforeViewportY = beforeBuffer.viewportY
@@ -1078,7 +1084,7 @@ const flushRecord = (record: CoreTerminalRecord) => {
   record.perf.maxPendingBytes = Math.max(record.perf.maxPendingBytes, record.pendingBytes)
   const parseStartedAt = nowMs()
   record.programmaticScrollDepth += 1
-  record.terminal.write(data, () => {
+  record.terminal.write(displayData, () => {
     try {
       record.perf.parseMs += nowMs() - parseStartedAt
       record.perf.flushMs += nowMs() - flushStartedAt
@@ -1273,7 +1279,7 @@ const handleMessage = (message: ThreadedTerminalCoreRequest) => {
     }
     if (message.type === 'data') {
       if (!message.data) return
-      enqueueChunk(record, message.data, message.sessionId)
+      enqueueChunk(record, message.data, message.sessionId, message.preserveHistory)
       record.perf.maxPendingBytes = Math.max(record.perf.maxPendingBytes, record.pendingBytes)
       scheduleFlush(record)
       return

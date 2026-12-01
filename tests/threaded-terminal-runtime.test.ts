@@ -348,6 +348,7 @@ describe('threadedTerminalRuntime', () => {
     host.open(createHostElement())
     host.write('display-only\n')
     expect(host.writeBackendData('session-backend', 'backend\n')).toBe(true)
+    expect(host.writeBackendData('new-session', 'startup', true)).toBe(true)
 
     const messages = await workerMessages()
     expect(messages.core).toEqual(expect.arrayContaining([
@@ -365,6 +366,8 @@ describe('threadedTerminalRuntime', () => {
     ]))
     const displayMessage = messages.core.find((message: any) => message.type === 'data' && message.data === 'display-only\n') as any
     expect(displayMessage.sessionId).toBeUndefined()
+    expect(messages.core).toContainEqual(expect.objectContaining({ type: 'data', sessionId: 'new-session', data: 'startup', preserveHistory: true }))
+    expect(messages.core.find((message: any) => message.type === 'data' && message.data === 'backend\n')).not.toHaveProperty('preserveHistory')
     host.dispose()
   })
 

@@ -58,7 +58,7 @@ type LocalTerminalRuntimeConfig = {
 type LocalTerminalEventSink = {
   lifecycle: (event: TerminalLifecycleEvent) => void
   exit: (event: TerminalLifecycleEvent, code?: number | null) => void
-  data: (chunk: string | Buffer) => void
+  data: (chunk: string | Buffer, preserveHistory?: boolean) => void
   closed?: (id: string) => void
 }
 
@@ -453,7 +453,7 @@ export const createLocalTerminalSession = (id: string, options: TerminalCreateOp
   }
 
   if (ptyRuntime) {
-    let screenRows = options.rows || 30
+    const screenRows = options.rows || 30
     let preserveRecoveredHistory = getPlatform() === 'win32' && options.restoreFromRecovery === true
     const ptyProcess = ptyRuntime.spawn(terminalShell, terminalArgs, {
       name: terminalType,
@@ -476,7 +476,6 @@ export const createLocalTerminalSession = (id: string, options: TerminalCreateOp
       },
       resize(cols: number, rows: number) {
         ptyProcess.resize(cols, rows)
-        screenRows = rows
       },
       pause() {
         ptyProcess.pause?.()
@@ -501,9 +500,9 @@ export const createLocalTerminalSession = (id: string, options: TerminalCreateOp
     ptyProcess.onData((data) => {
       if (preserveRecoveredHistory && data) {
         preserveRecoveredHistory = false
-        // A new ConPTY clears and addresses its own viewport. Move recovered
-        // display text into scrollback before that first output arrives.
-        sink.data('\r\n'.repeat(screenRows) + '\x1b[H' + data)
+        // The frontend protects recovered text using its actual viewport size
+        // before parsing the first ConPTY startup screen.
+        sink.data(data, true)
       } else sink.data(data)
     })
     ptyProcess.onExit((event) => {

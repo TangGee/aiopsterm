@@ -684,7 +684,9 @@ describe('terminalWorkspaceViewRuntime', () => {
     panel.sessionId = 'terminal-live-1'
     expect(runtime.writeLiveTerminalData(panel.id, panel.sessionId, 'live output\n')).toBe(true)
     expect(terminal.setSessionId).toHaveBeenLastCalledWith('terminal-live-1')
-    expect(terminal.writeBackendData).toHaveBeenCalledWith('terminal-live-1', 'live output\n')
+    expect(terminal.writeBackendData).toHaveBeenCalledWith('terminal-live-1', 'live output\n', false)
+    expect(runtime.writeLiveTerminalData(panel.id, panel.sessionId, 'restored startup', true)).toBe(true)
+    expect(terminal.writeBackendData).toHaveBeenLastCalledWith('terminal-live-1', 'restored startup', true)
     expect(runtime.writeLiveTerminalData(panel.id, 'terminal-stale', 'stale\n')).toBe(false)
   })
 

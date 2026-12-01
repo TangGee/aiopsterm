@@ -276,8 +276,11 @@ export const createMainTerminalRuntime = (input: TerminalRuntimeInput) => {
     }
   }
 
+  const pendingHistoryPreservation = new Set<string>()
   const terminalDataPayload = (id: string, chunk: string | Buffer) => {
-    return createTerminalDataEvent(id, chunk, { includeRaw: true })
+    const payload = createTerminalDataEvent(id, chunk, { includeRaw: true })
+    if (pendingHistoryPreservation.delete(id)) payload.preserveHistory = true
+    return payload
   }
 
   const flushTerminalData = (flush: TerminalDataCoalescerFlush) => {
@@ -309,7 +312,8 @@ export const createMainTerminalRuntime = (input: TerminalRuntimeInput) => {
     codexDataCoalescer.flush(id, reason)
   }
 
-  const sendTerminalData = (owner: BrowserWindow, id: string, chunk: string | Buffer) => {
+  const sendTerminalData = (owner: BrowserWindow, id: string, chunk: string | Buffer, preserveHistory = false) => {
+    if (preserveHistory) pendingHistoryPreservation.add(id)
     recordDataSummary(id, chunkBytes(chunk))
     const displayChunk = filterCodexTerminalBridgeDisplayData(id, chunk)
     appendCodexTerminalBridgeData(id, chunk)
@@ -622,7 +626,7 @@ export const createMainTerminalRuntime = (input: TerminalRuntimeInput) => {
         })
         sendTerminalExit(owner, event, code ?? event.code ?? null)
       },
-      data: (chunk) => sendTerminalData(owner, id, chunk),
+      data: (chunk, preserveHistory) => sendTerminalData(owner, id, chunk, preserveHistory),
       closed: () => {
         flushTerminalDataForSession(id, 'session-closed')
         flushDataSummary(id, 'session-closed')
