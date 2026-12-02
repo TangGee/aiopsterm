@@ -16,6 +16,8 @@ Click **Workspace** at the top of the module rail. Double-click **Local Connecti
 
 Terminal programs may retitle tabs via the standard xterm title protocol (`OSC 0`/`OSC 2`) and report progress via `OSC 9;4`; manual renames always win.
 
+Double-click a tab title or right-click its tab and choose **Rename** to open the **Rename tab** dialog. The **New title** input focuses and selects the original title. Click **Save** or press `Enter` in the input to apply it. Click **Cancel**, click outside the dialog, or press `Escape` to discard the draft. Leaving the input or confirming an IME candidate does not save. Spaces are supported; blank titles cannot be saved. `Tab` cycles through the dialog controls without triggering terminal shortcuts. Renaming another tab from its context menu does not switch the active terminal. Saving an unchanged title or cancelling preserves its automatic or manual title mode.
+
 > Note: there is no toolbar `+` button. New sessions come from resource-tree double-clicks, `Ctrl+Shift+T` (new local shell), or the tab/pane context menu.
 
 ## The Context Menu

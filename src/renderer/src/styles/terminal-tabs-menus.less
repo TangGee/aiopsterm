@@ -197,6 +197,85 @@
   line-height: 1.2;
 }
 
+.terminal-rename-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--app-z-modal);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.terminal-rename-dialog {
+  width: min(420px, 100%);
+  padding: 20px;
+  border: 1px solid var(--theme-module-active-border);
+  border-radius: 10px;
+  background: var(--theme-module-active-panel-bg);
+  color: var(--theme-module-active-text);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3);
+}
+
+.terminal-rename-dialog h3 {
+  margin: 0 0 18px;
+  font-size: 16px;
+}
+
+.terminal-rename-dialog label {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.terminal-rename-dialog input {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--theme-module-active-border);
+  border-radius: 5px;
+  background: var(--theme-module-active-workspace-bg);
+  color: var(--theme-module-active-text);
+  font: inherit;
+}
+
+.terminal-rename-dialog input:focus {
+  outline: 2px solid var(--theme-module-active-accent);
+  outline-offset: 1px;
+}
+
+.terminal-rename-dialog p {
+  margin: 8px 0 20px;
+  font-size: 12px;
+  color: var(--theme-module-active-text-muted);
+}
+
+.terminal-rename-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.terminal-rename-dialog button {
+  padding: 7px 16px;
+  border: 1px solid var(--theme-module-active-border);
+  border-radius: 5px;
+  color: var(--theme-module-active-text);
+  background: var(--theme-module-active-card-bg);
+  cursor: pointer;
+}
+
+.terminal-rename-dialog button.primary {
+  border-color: var(--theme-module-active-accent);
+  background: var(--theme-module-active-accent);
+  color: #fff;
+}
+
+.terminal-rename-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .terminal-tab-icon {
   width: 14px;
   height: 14px;

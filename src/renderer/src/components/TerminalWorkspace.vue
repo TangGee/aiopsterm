@@ -65,19 +65,11 @@
             <Terminal v-else />
           </span>
           <span
-            v-if="renamingId !== panel.id"
             class="terminal-tab-label"
             @dblclick.stop="startRename(panel.id, panel.title)"
           >
             <span class="terminal-tab-title">{{ panel.title }}</span>
           </span>
-          <input
-            v-else
-            v-model="renameText"
-            @blur="finishRename"
-            @keydown.enter="finishRename"
-            @keydown.esc="renamingId = ''"
-          />
           <span
             v-if="terminalTabShowsState(panel)"
             class="terminal-tab-state"
@@ -112,6 +104,37 @@
         <ChevronRight />
       </button>
     </div>
+
+    <Teleport to="body">
+      <div v-if="renamingId" class="terminal-rename-backdrop" @mousedown.self="cancelRename">
+        <form
+          class="terminal-rename-dialog"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('terminal.tabs.rename')"
+          data-terminal-focus-guard
+          @submit.prevent="finishRename"
+          @keydown="handleRenameKeydown"
+        >
+          <h3>{{ t('terminal.tabs.rename') }}</h3>
+          <label>
+            <span>{{ t('terminal.tabs.newTitle') }}</span>
+            <input
+              ref="renameInput"
+              v-model="renameText"
+              class="terminal-tab-rename-input"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <p>{{ t('terminal.tabs.renameHint') }}</p>
+          <footer>
+            <button type="button" @click="cancelRename">{{ t('common.cancel') }}</button>
+            <button type="submit" class="primary" :disabled="!renameText.trim()">{{ t('common.save') }}</button>
+          </footer>
+        </form>
+      </div>
+    </Teleport>
 
     <div
       v-if="menu.visible"
@@ -632,12 +655,14 @@ const {
   findNext,
   findPrevious,
   finishRename,
+  cancelRename,
   forkFromTermMenu,
   forkSelected,
   formatZmodemBytes,
   globalCommand,
   globalCommandInput,
   globalInputVisible,
+  handleRenameKeydown,
   handlePaneDragEnter,
   handlePaneDragLeave,
   handlePaneDragOver,
@@ -678,6 +703,7 @@ const {
   pasteClipboard,
   renameSelected,
   renameText,
+  renameInput,
   renamingId,
   resizeCommandDialogInput,
   search,

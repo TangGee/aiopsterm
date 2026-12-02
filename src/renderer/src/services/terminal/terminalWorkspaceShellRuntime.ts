@@ -68,6 +68,7 @@ type TerminalWorkspaceShellDeps = {
 export const createTerminalWorkspaceShellState = () => {
   const renamingId = ref('')
   const renameText = ref('')
+  const renameInput = ref<HTMLInputElement | null>(null)
   const menu = reactive({ visible: false, x: 0, y: 0, panelId: '' })
   const termMenu = reactive({ visible: false, x: 0, y: 0, panelId: '' })
   const terminalGrid = ref<HTMLElement | null>(null)
@@ -81,6 +82,7 @@ export const createTerminalWorkspaceShellState = () => {
     aiButtonPosition,
     menu,
     renameText,
+    renameInput,
     renamingId,
     termMenu,
     terminalGrid,
@@ -131,6 +133,7 @@ export const createTerminalWorkspaceShellRuntime = (
     aiButtonPanelId,
     menu,
     renameText,
+    renameInput,
     renamingId,
     termMenu,
     terminalTabs,
@@ -351,14 +354,47 @@ export const createTerminalWorkspaceShellRuntime = (
     updateSelectionButtonPosition(panelId)
   }
 
-  const startRename = (panelId: string, title: string) => {
+  let renameOriginalTitle = ''
+  const startRename = async (panelId: string, title: string) => {
+    if (!panelById(panelId)) return
+    const interaction = captureUiFocus().interaction
     renamingId.value = panelId
     renameText.value = title
+    renameOriginalTitle = title.trim()
+    await afterDomUpdate()
+    if (renamingId.value !== panelId || captureUiFocus().interaction !== interaction) return
+    const input = renameInput.value
+    if (!input?.isConnected) return
+    input.focus({ preventScroll: true })
+    input.select()
+  }
+
+  const cancelRename = () => {
+    renamingId.value = ''
+    renameText.value = ''
+    renameOriginalTitle = ''
   }
 
   const finishRename = () => {
-    workspace.renamePanel(renamingId.value, renameText.value)
-    renamingId.value = ''
+    const panel = panelById(renamingId.value)
+    const title = renameText.value.trim()
+    if (!title) return
+    const changed = title !== renameOriginalTitle
+    cancelRename()
+    if (panel && title && changed) workspace.renamePanel(panel.id, title)
+  }
+
+  const handleRenameKeydown = (event: KeyboardEvent) => {
+    event.stopPropagation()
+    if (event.isComposing || event.keyCode === 229) return
+    if (event.key === 'Escape') { event.preventDefault(); cancelRename(); return }
+    if (event.key === 'Enter' && event.target === renameInput.value) { event.preventDefault(); finishRename(); return }
+    if (event.key !== 'Tab' || !(event.currentTarget instanceof HTMLElement)) return
+    const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('input, button:not(:disabled)')]
+    const first = controls[0]
+    const last = controls.at(-1)
+    if (event.shiftKey && event.target === first) { event.preventDefault(); last?.focus() }
+    else if (!event.shiftKey && event.target === last) { event.preventDefault(); first?.focus() }
   }
 
   const closeSelected = async () => {
@@ -387,7 +423,7 @@ export const createTerminalWorkspaceShellRuntime = (
   }
 
   const renameSelected = () => {
-    startRename(menu.panelId, panelById(menu.panelId)?.title || '')
+    void startRename(menu.panelId, panelById(menu.panelId)?.title || '')
     menu.visible = false
   }
 
@@ -816,6 +852,7 @@ export const createTerminalWorkspaceShellRuntime = (
 
   const handleShortcut = async (event: KeyboardEvent) => {
     if (workspace.shortcutRecording.actionId) return
+    if (keyboardEventTargetElement(event)?.closest('.terminal-rename-dialog')) return
     const key = event.key.toLowerCase()
     const hasPrimaryModifier = event.ctrlKey || event.metaKey
     if (terminalDashboardVisible?.value && hasPrimaryModifier && !event.altKey) {
@@ -911,8 +948,10 @@ export const createTerminalWorkspaceShellRuntime = (
     createTerminalFromMenu,
     decreaseFontFromMenu,
     finishRename,
+    cancelRename,
     forkFromTermMenu,
     forkSelected,
+    handleRenameKeydown,
     handleShortcut,
     handleTerminalContextMenu,
     handleTerminalMouseDown,

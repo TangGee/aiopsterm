@@ -389,11 +389,68 @@ describe('terminalWorkspaceShellRuntime', () => {
     expect(mouseDown.preventDefault).toHaveBeenCalledTimes(1)
     expect(workspace.closePanel).toHaveBeenCalledWith('panel-1')
 
-    runtime.startRename('panel-1', 'Local')
+    await runtime.startRename('panel-1', 'Local')
     state.renameText.value = 'Renamed'
     runtime.finishRename()
     expect(workspace.renamePanel).toHaveBeenCalledWith('panel-1', 'Renamed')
     expect(state.renamingId.value).toBe('')
+  })
+
+  it('commits a rename once when Enter is followed by a repeated submit', async () => {
+    const { runtime, state, workspace } = createRuntime()
+    await runtime.startRename('panel-1', 'Local')
+    const input = document.createElement('input')
+    state.renameInput.value = input
+    state.renameText.value = '  New title  '
+    runtime.handleRenameKeydown(createKeyboardEvent({ key: 'Enter', target: input }))
+    runtime.finishRename()
+    expect(workspace.renamePanel).toHaveBeenCalledOnce()
+    expect(workspace.renamePanel).toHaveBeenCalledWith('panel-1', 'New title')
+  })
+
+  it('preserves a program title update if the rename draft was not edited', async () => {
+    const { runtime, workspace } = createRuntime()
+    await runtime.startRename('panel-1', 'Local')
+    workspace.panels[0].title = 'Program title'
+    runtime.finishRename()
+    expect(workspace.renamePanel).not.toHaveBeenCalled()
+    expect(workspace.panels[0].title).toBe('Program title')
+  })
+
+  it.each(['cancelled', 'new interaction', 'removed input'])('does not steal focus after rename setup is %s', async reason => {
+    installUiFocusCoordinator()
+    let render!: () => void
+    const { runtime, state } = createRuntime({ afterDomUpdate: () => new Promise<void>(resolve => { render = resolve }) })
+    const tabs = document.createElement('div')
+    const input = document.createElement('input')
+    input.className = 'terminal-tab-rename-input'
+    tabs.append(input)
+    document.body.append(tabs)
+    state.renameInput.value = input
+    const focus = vi.spyOn(input, 'focus')
+    try {
+      const starting = runtime.startRename('panel-1', 'Local')
+      if (reason === 'cancelled') runtime.handleRenameKeydown(createKeyboardEvent({ key: 'Escape' }))
+      if (reason === 'new interaction') document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      if (reason === 'removed input') tabs.remove()
+      render()
+      await starting
+      expect(focus).not.toHaveBeenCalled()
+    } finally { tabs.remove() }
+  })
+
+  it('does not run terminal shortcuts while the tab title input owns the keyboard', async () => {
+    const { runtime, calls, terminalView, workspace } = createRuntime()
+    const input = document.createElement('input')
+    const dialog = document.createElement('form')
+    dialog.className = 'terminal-rename-dialog'
+    dialog.append(input)
+    for (const key of ['l', 'k', 'm']) {
+      await runtime.handleShortcut(createKeyboardEvent({ target: input, key, ctrlKey: true, shiftKey: true }))
+    }
+    expect(terminalView.terminal.clear).not.toHaveBeenCalled()
+    expect(calls.openCommandDialog).not.toHaveBeenCalled()
+    expect(workspace.ensureFileSessionForTerminalPanel).not.toHaveBeenCalled()
   })
 
   it('activates a pane without focusing xterm when the pointer targets an overlay control', () => {
