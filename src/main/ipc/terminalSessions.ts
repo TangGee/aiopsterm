@@ -169,7 +169,10 @@ export const registerTerminalSessionsIpc = (ipcMain: IpcMain, input: RegisterTer
   ipcMain.handle('terminal:recovery:load', async (event) => {
     const owner = input.getOwnerWindow(event)
     if (!owner) throw new Error('No owner window for terminal recovery.')
+    // Renderer settings may still be hydrating when startup requests recovery.
+    if (input.getConfig().terminal?.restoreTerminalTabs === false) return { snapshot: null, liveSessions: [] }
     const snapshot = await recovery.load()
+    if (input.getConfig().terminal?.restoreTerminalTabs === false) return { snapshot: null, liveSessions: [] }
     const liveSessions = (snapshot?.tabs || []).flatMap((tab) => {
       const session = tab.sessionId ? input.sessions.get(tab.sessionId) : undefined
       if (!session || session.window !== owner || !session.info) return []

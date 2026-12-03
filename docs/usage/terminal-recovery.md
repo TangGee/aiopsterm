@@ -10,7 +10,7 @@ Settings > Terminal contains three switches, enabled by default:
 
 - Automatically reconnect SSH: applies to new SSH sessions.
 - Restore SSH Bash working directory: starts Bash with temporary directory reporting and restoration; applies to new SSH sessions.
-- Restore terminal tabs and history on startup: saves terminal tabs, split relationships, selected tab, directory and recent plain-text history. Turning it off clears the checkpoint on the next save.
+- Restore terminal tabs and history on startup: saves terminal tabs, split relationships, selected tab, directory and recent plain-text history. Turning it off blocks recovery immediately and clears the checkpoint on the next save. Main checks the persisted setting before and after reading a checkpoint, so startup cannot restore tabs while renderer settings are still loading.
 
 Chinese labels are `SSH 断线自动重连`, `SSH Bash 目录恢复`, and `启动时恢复终端标签和历史`.
 

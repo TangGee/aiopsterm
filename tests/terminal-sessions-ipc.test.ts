@@ -233,6 +233,37 @@ describe('terminal sessions IPC registrar', () => {
     expect(result.liveSessions).toEqual([expect.objectContaining({ id: 'own', cwd: '/actual' })])
     expect(result.snapshot.tabs).toHaveLength(4)
   })
+  it('withholds saved tabs and live sessions when persisted recovery is disabled', async () => {
+    const { registerTerminalSessionsIpc } = await loadBackend()
+    const { ipcMain, handlers } = createIpcHarness()
+    const config = { terminal: { restoreTerminalTabs: false } }
+    const input = createRegistrationInput({ getConfig: () => config })
+    input.sessions.set('live', {
+      id: 'live', kind: 'local', shell: 'bash', cwd: '/saved', window: input.ownerWindow,
+      process: createLocalProcess(), info: { id: 'live', kind: 'local', shell: 'bash', cwd: '/saved' }
+    })
+    registerTerminalSessionsIpc(ipcMain, input)
+    await handlers.get('terminal:recovery:save')!({}, { version: 1, activePanelId: 'p', tabs: [
+      { id: 'p', sessionId: 'live', title: 'saved', cwd: '/saved', history: 'saved text', resume: true }
+    ] })
+    await expect(handlers.get('terminal:recovery:load')!({})).resolves.toEqual({ snapshot: null, liveSessions: [] })
+    config.terminal.restoreTerminalTabs = true
+    const enabled = await handlers.get('terminal:recovery:load')!({}) as any
+    expect(enabled.snapshot.tabs[0]).toMatchObject({ id: 'p', history: 'saved text', resume: true })
+    expect(enabled.liveSessions).toEqual([expect.objectContaining({ id: 'live' })])
+  })
+  it('rechecks persisted recovery after a pending checkpoint read', async () => {
+    const { registerTerminalSessionsIpc } = await loadBackend()
+    const { ipcMain, handlers } = createIpcHarness()
+    const config = { terminal: { restoreTerminalTabs: true } }
+    registerTerminalSessionsIpc(ipcMain, createRegistrationInput({ getConfig: () => config }))
+    await handlers.get('terminal:recovery:save')!({}, { version: 1, activePanelId: 'p', tabs: [
+      { id: 'p', title: 'saved', cwd: '/saved', history: 'saved text', resume: true }
+    ] })
+    const loading = handlers.get('terminal:recovery:load')!({})
+    config.terminal.restoreTerminalTabs = false
+    await expect(loading).resolves.toEqual({ snapshot: null, liveSessions: [] })
+  })
   it('does not attach a checkpoint to a live session of a different SSH target or kind', async () => {
     const { registerTerminalSessionsIpc } = await loadBackend()
     const { ipcMain, handlers } = createIpcHarness()
