@@ -35,4 +35,18 @@ IM 网关默认关闭，桌面应用和目标终端须保持运行。升级前�
 | 终端标签重命名 | `tests/terminal-workspace-shell-runtime.test.ts`、`tests/app-shell.test.ts`、`tests/e2e/terminal-tab-rename.spec.ts` | 弹窗聚焦与全选、空格和空白标题、显式保存与取消、输入法选词、后台标签、自动标题保留 |
 | 安装包 | `tests/package-config.test.ts`、`tests/regression/release-gate.test.ts`、`tests/regression/local-signing.test.ts`、`tests/packaged-e2e/` | 包边界、来源与哈希、真实终端和截图、安装包启动及签名后回归 |
 
-候选版的实际测试、安装包与发布状态在验收完成后同步，不以旧版测试结果替代本版验证。
+## 当前候选验证状态
+
+截至 2026-12-04，候选包来自提交 `5884297f4bb5c4d60820cdc30d081fedfdd28a67`，仍未正式发布。[三平台 CI](https://github.com/TangGee/aiopsterm/actions/runs/47144363786) 与 [安装包构建和回归](https://github.com/TangGee/aiopsterm/actions/runs/47144387415) 均已通过。
+
+| 平台 | 单元测试通过 / 跳过 | 核心桌面回归通过 | 包内回归通过 / 跳过 | 打包测试通过 / 跳过 |
+| --- | --- | --- | --- | --- |
+| Linux x64 | 3635 / 10 | 36 | 72 / 6 | 8 / 0 |
+| Windows x64 | 3614 / 31 | 35 | 70 / 8 | 2 / 6 |
+| macOS arm64 | 3627 / 18 | 35 | 70 / 8 | 2 / 6 |
+
+平台限定和需显式启用的联调用例按原配置跳过。修复恢复开关竞态时新增的两个单元用例先复现失败，修复后恢复相关 48 个单元用例及 3 个真实桌面恢复场景通过；没有删除或放宽原失败断言。下载后的 Linux AppImage 另通过重命名弹窗回归，安装包哈希与内部编译来源已核对。
+
+macOS 应用及 DMG 已完成 Developer ID 签名、Apple 公证、票据和 Gatekeeper 检查；签名后打包测试通过 2 项，另通过重命名 1 项、恢复 3 项。应用公证 ID 为 `6af6fdae-66cf-4a24-9aa3-7a3f8e7eecd4`，DMG 公证 ID 为 `f21073c3-3dd7-41aa-9afa-7135d7bff265`。签名应用与安装包的文件清单及最终哈希记录在 `signed-release-macos.json`、`SHA256SUMS-macos.txt`。
+
+Windows 待签名输入已在签名机完成来源和完整性核验，但 SimplySign 提供程序仍需由持有人使用手机动态码登录。Windows 正式签名和签名后的运行验证尚未完成，CI 的未签名 EXE 不作为正式发布包。完成这一项并核对最终三平台产物后，才能公开本版 Release。

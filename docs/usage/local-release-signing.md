@@ -48,7 +48,7 @@ Windows x64 输入使用 `--platform win32 --arch x64`。可以在 Linux 下载�
 
 需要 Xcode 命令行工具、有效的 `Developer ID Application` 证书、可用的私钥，以及默认名为 `aiopsterm-notary` 的 notarytool Keychain 凭据。其他公证凭据名可通过 `--notary-profile` 指定。凭据配置参见[安装包验证](package-verification.md)。
 
-SSH 登录后，登录钥匙串可能仍处于锁定状态。以下命令通过交互提示解锁，不把密码写入命令参数：
+SSH 登录后，登录钥匙串可能仍处于锁定状态。在执行签名的同一 SSH 会话中解锁；先前连接中的解锁或预检成功，不代表后续连接仍能使用私钥。以下命令通过交互提示解锁，不把密码写入命令参数：
 
 ```bash
 security unlock-keychain
