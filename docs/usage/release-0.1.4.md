@@ -1,6 +1,6 @@
 # 0.1.4 发布说明
 
-本页记录相对 0.1.3 的用户可见变化与发布验收。0.1.4 已于 2026-11-19 [正式发布](https://github.com/TangGee/aiopsterm/releases/tag/v0.1.4)，提供 Linux AppImage、DEB，Windows x64 安装器及 macOS Apple Silicon DMG、ZIP。[官网下载页](https://aiopsterm.com/zh-cn/download)的稳定版入口已同步为 0.1.4，全球和国内下载地址及哈希已核对。三平台构建与自动化回归已通过；Windows 已完成可信时间戳签名，macOS 应用与 DMG 已完成签名、公证、票据及 Gatekeeper 验证。[产物与验证记录](../technical/development.md#current-local-linux-test-package)集中维护构建提交、下载路径及校验信息。
+本页记录相对 0.1.3 的用户可见变化与发布验收。0.1.4 已于 2026-11-19 [正式发布](https://github.com/TangGee/aiopsterm/releases/tag/v0.1.4)，提供 Linux AppImage、DEB，Windows x64 安装器及 macOS Apple Silicon DMG、ZIP。[官网下载页](https://aiopsterm.com/zh-cn/download)当时同步为 0.1.4，全球和国内下载地址及哈希已核对。三平台构建与自动化回归已通过；Windows 已完成可信时间戳签名，macOS 应用与 DMG 已完成签名、公证、票据及 Gatekeeper 验证。[本版产物与验证记录](https://github.com/TangGee/aiopsterm/releases/download/v0.1.4/release-provenance.json)记录构建提交、安装包哈希及验证结果。
 
 ## 主要变化
 

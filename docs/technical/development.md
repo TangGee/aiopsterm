@@ -377,26 +377,18 @@ npm run test:e2e:packaged
 
 The packaged E2E launches the unpacked packaged app with an isolated user-data directory, checks the main window, local terminal surface, Files module entry point, and verifies packaged control notifications through the platform control socket or Windows named pipe.
 
-## Current Local Linux Test Package
+## Current Stable Release
 
-Version `0.1.5` is the current release candidate. Its changes, limitations, and required acceptance are maintained in [0.1.5 Release Notes](../usage/release-0.1.5.md). It has not been published; the verified stable release below remains `0.1.4` until the new release passes its own gates.
+Version `0.1.5` was [published on 2026-12-04](https://github.com/TangGee/aiopsterm/releases/tag/v0.1.5) from revision `5884297f4bb5c4d60820cdc30d081fedfdd28a67`. The tag points to that build revision; later documentation commits do not change the installers. Changes, platform acceptance counts, signing/notarization evidence, and user-facing limits are maintained in [0.1.5 Release Notes](../usage/release-0.1.5.md).
 
-Version `0.1.4` was [published on 2026-11-19](https://github.com/TangGee/aiopsterm/releases/tag/v0.1.4), built from clean revision `2003b6cfb7b79f58c1fbc17b58453599b14f9ef2`. [Installer workflow 44284862734](https://github.com/TangGee/aiopsterm/actions/runs/44284862734) passed on Linux, Windows and macOS. User-visible changes and release limits are maintained in [0.1.4 Release Notes](../usage/release-0.1.4.md). All 13 GitHub assets match their local SHA-256 digests. All five installers and the two release checksum/provenance records on the China mirror passed full-object hash and CDN response checks.
+- Maintainer delivery directory: `/home/tlinux/Downloads/aiopsterm-v0.1.5-5884297f/`.
+- The delivery contains five installers (Linux AppImage and DEB, Windows x64 EXE, macOS arm64 DMG and ZIP), platform signing/provenance records, platform checksums, and final `SHA256SUMS.txt` and `release-provenance.json`.
+- Local workflow logs, final GitHub and mirror verification, and release records are under `.cache/release-publish/v0.1.5/`. Linux artifacts are in `linux-5884297f/`, Windows signed artifacts in `signed-windows-5884297f/`, and Mac signed artifacts in `macos-final-5884297f/` beneath that directory.
+- All 13 GitHub assets match the delivery hashes. The China mirror contains all five installers and both final checksum/provenance records, verified by full-object SHA-256 and CDN response checks. The website stable manifest serves 0.1.5 with matching global and China download URLs and hashes.
 
-- Delivery directory on the maintainer workstation: `/home/tlinux/Downloads/aiopsterm-v0.1.4-2003b6cf/`.
-- AppImage SHA-256: `7c8e66116c0aa454890c5224cd1f974be77b6ecd38687d1c351bc9f772a55de7`.
-- deb SHA-256: `872d5ac628fd0e9f5579ccc15a67911d391765ff4a9500c66a8d32171190ff46`.
-- Windows x64 installer SHA-256: `5f4840e584091efc5a1ba9afc0d480245a98f2434a3cc0ac0dedc8e5524765f8`.
-- The delivery contains all five installers (AppImage, DEB, Windows EXE, macOS DMG and ZIP), platform signing/provenance records, platform checksums, and the final `SHA256SUMS.txt` and `release-provenance.json`.
-- Verification evidence: `.cache/release-publish/v0.1.4/linux-2003b6cf/`, with CI logs and preparation status in its parent directory. Older packages in root `dist/` and earlier delivery directories are not this release.
+The Linux build retains the Ubuntu 20.04/glibc 2.31 native-module baseline. Windows components, uninstaller and installer have verified Authenticode signatures and trusted timestamps. The Mac application and DMG have verified Developer ID signatures, notarization tickets and Gatekeeper acceptance. Signed payload inventories remained unchanged through all post-sign tests. Temporary signing tasks and Mac network exceptions were cleaned up; the Mac keychain was relocked.
 
-The Linux CI build used GCC 11 and the Ubuntu 20.04 native-module baseline, the owned Codex package, Cline sidecar and Electron 31.7.7. Resource, ABI, launcher, startup and provenance audits passed for both installer formats. After download, the GitHub artifact digest, installer hashes and AppImage's internal compiled-output provenance were independently verified against the build revision.
-
-Linux validation passed 8 packaged E2E cases and 71 application regression cases. Six conditional cases were not executed: four Windows-only cases and two opt-in live voice cases. [CI Build And Local Release Signing](../usage/local-release-signing.md) describes the FUSE-free AppImage test mode, native control channels and Windows keyboard fixture. Build and test success does not establish signing or notarization success; only the signing workflow's final manifests do.
-
-Windows Authenticode signing completed on 2026-11-19 with publisher and trusted-timestamp verification for application components, the NSIS uninstaller and installer. Post-sign packaged tests passed 2 cases and skipped 6 Linux-only cases; the signed payload inventory remained unchanged during testing. The final manifest, log and transferred-installer verification are in `.cache/release-publish/v0.1.4/windows-final-2003b6cf/`. macOS Developer ID signing and Apple notarization completed on 2026-11-19 for both the application and DMG; stapler and Gatekeeper checks passed. Post-sign packaged tests passed 2 cases and skipped 6 Linux-only cases, with unchanged signed payload inventory. The final manifests, logs and transfer verification are in `.cache/release-publish/v0.1.4/macos-final-2003b6cf/`. Application notarization ID: `6f79096b-0e46-4500-bebd-ae39623f932c`; DMG ID: `eddc1925-1655-44bb-aa09-12ff21b8039a`. Temporary Apple network exceptions were restored and the local timestamp forwarding process was stopped. Final checksums for all five installers are published in `SHA256SUMS.txt`; `release-provenance.json` ties them to the common build commit and signing evidence.
-
-Tests used isolated application data. The user's running application and terminals were not restarted, and all 42 existing `out/` files retained their pre-build hashes. The packaged IM changes were not loaded into the running Feishu connection. Start the new executable only after current tasks finish; switching executables does not roll back user data.
+Tests used isolated application data. Older files in root `dist/` or earlier delivery directories are not this release. Finish or save terminal tasks before switching executables; switching executables does not roll back user data. Version 0.1.4 remains available as a [previous release](../usage/release-0.1.4.md).
 
 ## Terminal Recovery Verification
 
